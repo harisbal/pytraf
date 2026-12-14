@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-79 -29 258 258" width="258" height="258" role="img" aria-label="pytraf">
+<g fill="none" stroke="#173642" stroke-width="18" stroke-linecap="round">
+<path d="M0.0 33.0C0.0 45.7 0.0 58.3 0.0 71.0"/>
+<path d="M0.0 137.0C0.0 147.0 0.0 157.0 0.0 167.0"/>
+<path d="M32.9 1.9C58.3 5.2 75.6 12.4 86.3 22.0"/>
+<path d="M32.9 102.1C58.3 98.8 75.6 91.6 86.3 82.0"/>
+</g>
+<g fill="#007d70">
+<circle cx="0" cy="0" r="17"/>
+<circle cx="0" cy="104" r="17"/>
+<circle cx="0" cy="200" r="17"/>
+<circle cx="100" cy="52" r="17"/>
+</g>
+</svg>

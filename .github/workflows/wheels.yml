@@ -1,8 +1,9 @@
 name: wheels
 
 # Builds wheels for Linux, macOS and Windows plus the source distribution.
-# Publishing a GitHub release attaches them to it and uploads them to PyPI; "Run workflow"
-# only builds them (download from the run's artifacts).
+# Publishing a GitHub release attaches them to it and uploads them to PyPI, once the checks in
+# ci.yml pass and the tag matches the version; "Run workflow" only builds them (download from
+# the run's artifacts).
 on:
   release:
     types: [published]
@@ -12,6 +13,22 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    name: tag matches the version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "tag $TAG, Cargo.toml $VERSION"
+          test "${TAG#v}" = "$VERSION"
+
   wheels:
     name: wheel (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -66,7 +83,7 @@ jobs:
   release:
     name: attach to release
     if: github.event_name == 'release'
-    needs: [wheels, sdist]
+    needs: [checks, version, wheels, sdist]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -83,7 +100,7 @@ jobs:
   pypi:
     name: publish to PyPI
     if: github.event_name == 'release'
-    needs: [wheels, sdist]
+    needs: [checks, version, wheels, sdist]
     runs-on: ubuntu-latest
     # Trusted publishing: PyPI trusts this workflow and environment, so no token is stored.
     environment:

@@ -5,8 +5,8 @@ type: software
 authors:
   - family-names: Ballis
     given-names: Haris
-version: 0.3.1
-date-released: 2026-10-14
+version: 0.4.0
+date-released: 2026-12-14
 license: MIT
 repository-code: "https://github.com/harisbal/pytraf"
 url: "https://harisbal.github.io/pytraf/"

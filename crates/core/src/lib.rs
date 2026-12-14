@@ -29,8 +29,9 @@ pub use frank_wolfe::{
 };
 pub use gradient_projection::{
     ClassResult, ClassSpec, GradientProjectionOptions, GradientProjectionResult, MultiClassResult,
-    PhaseTimes, Unrouted, find_unrouted, gradient_projection, gradient_projection_multiclass,
-    gradient_projection_multiclass_from, gradient_projection_with_turn_delays,
+    PhaseTimes, Unrouted, beckmann_objective, find_unrouted, gradient_projection,
+    gradient_projection_multiclass, gradient_projection_multiclass_from,
+    gradient_projection_with_turn_delays,
 };
 pub use network::{Edge, Network, NetworkError};
 pub use order::{OriginOrder, OriginSequencer};

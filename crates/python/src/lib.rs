@@ -1,5 +1,6 @@
-//! Python bindings for PyTraf. The Rust types here are thin wrappers; the friendly
-//! Python API (DataFrame handling, docstrings) lives in `python/pytraf/__init__.py`.
+//! Python bindings for PyTraf. The Rust types here are private and work on positions
+//! (`_Network`, `_Demand`, `_TrafficClass`); the public classes, id handling and DataFrame
+//! support live in `python/pytraf/`.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
@@ -19,17 +20,6 @@ fn msg(text: impl Into<String>) -> PyErr {
     PyValueError::new_err(text.into())
 }
 
-/// Warns that the argument `old` is deprecated in favour of `new`.
-fn deprecated_argument(py: Python<'_>, old: &str, new: &str) -> PyResult<()> {
-    let category = py.get_type::<pyo3::exceptions::PyDeprecationWarning>();
-    PyErr::warn(
-        py,
-        &category,
-        &std::ffi::CString::new(format!("{old} is deprecated, use {new}")).expect("no NUL"),
-        2,
-    )
-}
-
 fn to_u32(values: &PyReadonlyArray1<'_, i64>, what: &str) -> PyResult<Vec<u32>> {
     values
         .as_array()
@@ -41,7 +31,7 @@ fn to_u32(values: &PyReadonlyArray1<'_, i64>, what: &str) -> PyResult<Vec<u32>> 
 // ---------------------------------------------------------------- Network
 
 /// A road network with its link delay functions and turn table.
-#[pyclass(module = "pytraf._pytraf", frozen)]
+#[pyclass(module = "pytraf._pytraf", name = "_Network", frozen)]
 struct Network {
     network: core::Network,
     turns: core::TurnTable,
@@ -57,6 +47,7 @@ struct Network {
 struct GmnsMeta {
     node_ids: Vec<String>,
     link_ids: Vec<String>,
+    is_reverse_copy: Vec<bool>,
     zone_nodes: HashMap<String, Vec<u32>>,
 }
 
@@ -232,12 +223,12 @@ fn build_network(
 
 #[pymethods]
 impl Network {
-    /// Links are numbered by their position in the arrays; node ids are 0..num_nodes.
+    /// Links and nodes are given by position: links by their place in the arrays, nodes as
+    /// `0..num_nodes`. The Python layer translates the caller's ids to positions.
     #[new]
-    #[pyo3(signature = (num_nodes, from_node, to_node, free_flow_time, capacity, b=None, power=None, is_centroid=None, turns=None, allow_u_turns=false, is_endpoint=None))]
+    #[pyo3(signature = (num_nodes, from_node, to_node, free_flow_time, capacity, b=None, power=None, is_centroid=None, turns=None, allow_u_turns=false))]
     #[allow(clippy::too_many_arguments)]
     fn new(
-        py: Python<'_>,
         num_nodes: usize,
         from_node: PyReadonlyArray1<'_, i64>,
         to_node: PyReadonlyArray1<'_, i64>,
@@ -248,15 +239,7 @@ impl Network {
         is_centroid: Option<PyReadonlyArray1<'_, bool>>,
         turns: Option<&Bound<'_, PyDict>>,
         allow_u_turns: bool,
-        is_endpoint: Option<PyReadonlyArray1<'_, bool>>,
     ) -> PyResult<Network> {
-        let is_centroid = match (is_centroid, is_endpoint) {
-            (None, Some(old)) => {
-                deprecated_argument(py, "is_endpoint", "is_centroid")?;
-                Some(old)
-            }
-            (given, _) => given,
-        };
         let rows = turns.map(read_turn_rows).transpose()?;
         build_network(
             num_nodes,
@@ -272,7 +255,7 @@ impl Network {
         )
     }
 
-    /// Reads a TNTP `*_net.tntp` file (node ids become 0-based, links keep file order).
+    /// Reads a TNTP `*_net.tntp` file (nodes are numbered from 0, links keep file order).
     #[staticmethod]
     fn from_tntp(path: &str) -> PyResult<Network> {
         let net = pytraf_io::tntp::read_net(path).map_err(|e| msg(e.to_string()))?;
@@ -296,26 +279,17 @@ impl Network {
     /// Reads a GMNS dataset directory (`node.csv`, `link.csv`, optional `movement.csv`
     /// and `config.csv`). Times are in minutes. See ADR 0009 for the rules.
     #[staticmethod]
-    #[pyo3(signature = (path, length_unit=None, speed_unit=None, zone_nodes_are_centroids=false, zone_nodes_are_endpoints=None))]
+    #[pyo3(signature = (path, length_unit=None, speed_unit=None, zone_nodes_are_centroids=false))]
     fn from_gmns(
-        py: Python<'_>,
         path: &str,
         length_unit: Option<String>,
         speed_unit: Option<String>,
         zone_nodes_are_centroids: bool,
-        zone_nodes_are_endpoints: Option<bool>,
     ) -> PyResult<Network> {
-        let zone_nodes_are_endpoints = match zone_nodes_are_endpoints {
-            Some(old) => {
-                deprecated_argument(py, "zone_nodes_are_endpoints", "zone_nodes_are_centroids")?;
-                old
-            }
-            None => zone_nodes_are_centroids,
-        };
         let options = pytraf_io::gmns::GmnsOptions {
             length_unit,
             speed_unit,
-            zone_nodes_are_endpoints,
+            zone_nodes_are_endpoints: zone_nodes_are_centroids,
             ..Default::default()
         };
         let g = pytraf_io::gmns::read_network(path, &options).map_err(|e| msg(e.to_string()))?;
@@ -361,6 +335,7 @@ impl Network {
         net.gmns = Some(GmnsMeta {
             node_ids: g.node_ids,
             link_ids: g.link_ids,
+            is_reverse_copy: g.is_reverse_copy,
             zone_nodes: g.zone_nodes,
         });
         Ok(net)
@@ -372,10 +347,77 @@ impl Network {
         self.gmns.as_ref().map(|g| g.node_ids.clone())
     }
 
-    /// The `link_id` of every link (an undirected link appears twice), or None.
+    /// The `link_id` of every link in the file (an undirected link appears twice), or None.
     #[getter]
     fn link_ids(&self) -> Option<Vec<String>> {
         self.gmns.as_ref().map(|g| g.link_ids.clone())
+    }
+
+    /// Per link: True for the reverse copy of an undirected GMNS link, or None.
+    #[getter]
+    fn is_reverse_copy(&self) -> Option<Vec<bool>> {
+        self.gmns.as_ref().map(|g| g.is_reverse_copy.clone())
+    }
+
+    /// Splits zone-to-zone demand over the nodes of the zones. The zones come as the unique
+    /// ids `origin_zones` and `destination_zones`, with a code per row into each. Returns
+    /// node positions, flows and the flow of rows whose zone has no node (an error unless
+    /// `skip_unknown_zones`).
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
+    fn expand_zones<'py>(
+        &self,
+        py: Python<'py>,
+        origin_zones: Vec<String>,
+        destination_zones: Vec<String>,
+        origin_codes: PyReadonlyArray1<'py, i64>,
+        destination_codes: PyReadonlyArray1<'py, i64>,
+        flows: PyReadonlyArray1<'py, f64>,
+        skip_unknown_zones: bool,
+    ) -> PyResult<(
+        Bound<'py, PyArray1<i64>>,
+        Bound<'py, PyArray1<i64>>,
+        Bound<'py, PyArray1<f64>>,
+        f64,
+    )> {
+        let meta = self
+            .gmns
+            .as_ref()
+            .ok_or_else(|| msg("the network was not read with Network.from_gmns"))?;
+        let (oc, dc, q) = (
+            origin_codes.as_slice()?,
+            destination_codes.as_slice()?,
+            flows.as_slice()?,
+        );
+        // Borrow the zone names: one `&str` per row, no string copies.
+        fn zone_names<'a>(zones: &'a [String], codes: &[i64]) -> Option<Vec<&'a str>> {
+            codes
+                .iter()
+                .map(|&c| {
+                    let c = usize::try_from(c).ok()?;
+                    zones.get(c).map(String::as_str)
+                })
+                .collect()
+        }
+        let origins = zone_names(&origin_zones, oc);
+        let destinations = zone_names(&destination_zones, dc);
+        let (Some(origins), Some(destinations)) = (origins, destinations) else {
+            return Err(msg("zone codes out of range"));
+        };
+        let read = pytraf_io::gmns::expand_zone_rows(
+            &origins,
+            &destinations,
+            q,
+            &meta.zone_nodes,
+            skip_unknown_zones,
+        )
+        .map_err(|e| msg(e.to_string()))?;
+        let to_i64 = |v: &[u32]| v.iter().map(|&n| i64::from(n)).collect::<Vec<_>>();
+        Ok((
+            to_i64(&read.demand.origins).into_pyarray(py),
+            to_i64(&read.demand.destinations).into_pyarray(py),
+            read.demand.flows.into_pyarray(py),
+            read.skipped_flow,
+        ))
     }
 
     #[getter]
@@ -430,7 +472,7 @@ impl Network {
 
     fn __repr__(&self) -> String {
         format!(
-            "Network(nodes={}, links={}, turns={})",
+            "_Network(nodes={}, links={}, turns={})",
             self.network.num_nodes(),
             self.network.num_links(),
             self.turns.num_turns()
@@ -440,13 +482,11 @@ impl Network {
 
 // ----------------------------------------------------------------- Demand
 
-/// Trips between nodes (zone = node), in long format.
-#[pyclass(module = "pytraf._pytraf", frozen)]
+/// Trips between node positions, in long format.
+#[pyclass(module = "pytraf._pytraf", name = "_Demand", frozen)]
 struct Demand {
     od: core::OdDemand,
     num_nodes: usize,
-    /// Trips dropped because their zone has no node (GMNS only).
-    skipped_flow: f64,
 }
 
 #[pymethods]
@@ -465,75 +505,7 @@ impl Demand {
             flows.as_slice()?,
         )
         .map_err(err)?;
-        Ok(Demand {
-            od,
-            num_nodes,
-            skipped_flow: 0.0,
-        })
-    }
-
-    /// Reads a TNTP `*_trips.tntp` file for `network`.
-    #[staticmethod]
-    fn from_tntp(network: &Network, path: &str) -> PyResult<Demand> {
-        let trips = pytraf_io::tntp::read_trips(path).map_err(|e| msg(e.to_string()))?;
-        let num_nodes = network.network.num_nodes();
-        let od = core::OdDemand::from_triples(
-            num_nodes,
-            &trips.origins,
-            &trips.destinations,
-            &trips.flows,
-        )
-        .map_err(err)?;
-        Ok(Demand {
-            od,
-            num_nodes,
-            skipped_flow: 0.0,
-        })
-    }
-
-    /// Reads a GMNS-style demand file (one row per zone pair) for a network read with
-    /// `Network.from_gmns`. Zone trips are split equally over the zone's nodes.
-    #[staticmethod]
-    #[pyo3(signature = (network, path, origin="o_zone_id", destination="d_zone_id", flow="volume", skip_unknown_zones=false))]
-    fn from_gmns(
-        network: &Network,
-        path: &str,
-        origin: &str,
-        destination: &str,
-        flow: &str,
-        skip_unknown_zones: bool,
-    ) -> PyResult<Demand> {
-        let meta = network
-            .gmns
-            .as_ref()
-            .ok_or_else(|| msg("network was not read with Network.from_gmns"))?;
-        let options = pytraf_io::gmns::DemandOptions {
-            origin: origin.to_string(),
-            destination: destination.to_string(),
-            flow: flow.to_string(),
-            skip_unknown_zones,
-        };
-        let read = pytraf_io::gmns::read_zone_demand(path, &meta.zone_nodes, &options)
-            .map_err(|e| msg(e.to_string()))?;
-        let num_nodes = network.network.num_nodes();
-        let od = core::OdDemand::from_triples(
-            num_nodes,
-            &read.demand.origins,
-            &read.demand.destinations,
-            &read.demand.flows,
-        )
-        .map_err(err)?;
-        Ok(Demand {
-            od,
-            num_nodes,
-            skipped_flow: read.skipped_flow,
-        })
-    }
-
-    /// Trips dropped because their zone has no node (0 unless read with `from_gmns`).
-    #[getter]
-    fn unknown_zone_flow(&self) -> f64 {
-        self.skipped_flow
+        Ok(Demand { od, num_nodes })
     }
 
     #[getter]
@@ -547,17 +519,57 @@ impl Demand {
 
     fn __repr__(&self) -> String {
         format!(
-            "Demand(nodes={}, total={})",
+            "_Demand(nodes={}, total={})",
             self.num_nodes,
             self.od.total()
         )
     }
 }
 
+type IntTriples<'py> = (
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<i64>>,
+    Bound<'py, PyArray1<f64>>,
+);
+type ZoneTriples<'py> = (Vec<String>, Vec<String>, Bound<'py, PyArray1<f64>>);
+
+/// Reads a TNTP `*_trips.tntp` file as `(origins, destinations, flows)`; nodes are numbered
+/// from 0.
+#[pyfunction]
+fn read_tntp_trips<'py>(py: Python<'py>, path: &str) -> PyResult<IntTriples<'py>> {
+    let trips = pytraf_io::tntp::read_trips(path).map_err(|e| msg(e.to_string()))?;
+    let to_i64 = |v: &[u32]| v.iter().map(|&n| i64::from(n)).collect::<Vec<_>>();
+    Ok((
+        to_i64(&trips.origins).into_pyarray(py),
+        to_i64(&trips.destinations).into_pyarray(py),
+        trips.flows.into_pyarray(py),
+    ))
+}
+
+/// Reads a zone-to-zone GMNS demand file as `(origin zones, destination zones, flows)`,
+/// without a network. Zones are looked up in `assign`.
+#[pyfunction]
+fn read_gmns_zone_rows<'py>(
+    py: Python<'py>,
+    path: &str,
+    origin: &str,
+    destination: &str,
+    flow: &str,
+) -> PyResult<ZoneTriples<'py>> {
+    let options = pytraf_io::gmns::DemandOptions {
+        origin: origin.to_string(),
+        destination: destination.to_string(),
+        flow: flow.to_string(),
+        skip_unknown_zones: false,
+    };
+    let rows = pytraf_io::gmns::read_zone_rows(path, &options).map_err(|e| msg(e.to_string()))?;
+    Ok((rows.origins, rows.destinations, rows.flows.into_pyarray(py)))
+}
+
 // ----------------------------------------------------------- TrafficClass
 
-/// One traffic class: demand plus how its vehicles load and move on the network.
-#[pyclass(module = "pytraf._pytraf", frozen)]
+/// One traffic class on positions: demand plus how its vehicles load and move.
+#[pyclass(module = "pytraf._pytraf", name = "_TrafficClass", frozen)]
 struct TrafficClass {
     demand: Py<Demand>,
     /// Used to label the class in result tables; defaults to its position.
@@ -800,7 +812,7 @@ impl AssignResult {
         totals
     }
 
-    /// The dropped demand as flat arrays: `class` (index), `origin`, `destination`, `flow`.
+    /// The dropped demand as flat arrays: `class_index`, `origin`, `destination`, `flow`.
     fn unrouted<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         let class: Vec<i64> = self.unrouted.iter().map(|u| u.class as i64).collect();
@@ -811,7 +823,7 @@ impl AssignResult {
             .map(|u| i64::from(u.destination))
             .collect();
         let flow: Vec<f64> = self.unrouted.iter().map(|u| u.flow).collect();
-        out.set_item("class", class.into_pyarray(py))?;
+        out.set_item("class_index", class.into_pyarray(py))?;
         out.set_item("origin", origin.into_pyarray(py))?;
         out.set_item("destination", dest.into_pyarray(py))?;
         out.set_item("flow", flow.into_pyarray(py))?;
@@ -847,32 +859,15 @@ fn parse_order(order: &str, seed: u64) -> PyResult<core::OriginOrder> {
     })
 }
 
-/// One class as given to `assign`: a bare `Demand` or a full `TrafficClass`.
+/// One class as given to `assign`: a `_TrafficClass`.
 fn extract_class(item: &Bound<'_, PyAny>) -> PyResult<Py<TrafficClass>> {
-    let py = item.py();
-    if let Ok(class) = item.extract::<Py<TrafficClass>>() {
-        return Ok(class);
-    }
-    if let Ok(demand) = item.extract::<Py<Demand>>() {
-        return Py::new(
-            py,
-            TrafficClass {
-                demand,
-                name: None,
-                pce: 1.0,
-                extra_link_cost: None,
-                allowed_links: None,
-            },
-        );
-    }
-    Err(msg(
-        "classes must be a Demand, a TrafficClass or a list of them",
-    ))
+    item.extract::<Py<TrafficClass>>()
+        .map_err(|_| msg("classes must be a list of _TrafficClass"))
 }
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (network, classes, *, gap=1e-6, max_iter=200, order="fixed", seed=0, chunk_size=0, threads=None, link_preload=None, turn_preload=None, unreachable="error", warm_start=None, link_map=None))]
+#[pyo3(signature = (network, classes, *, gap=1e-6, max_iter=200, order="fixed", seed=0, chunk_size=0, threads=None, link_preload=None, turn_preload=None, unreachable="error", warm_start=None, link_map=None, node_labels=None))]
 fn assign(
     py: Python<'_>,
     network: Py<Network>,
@@ -888,7 +883,9 @@ fn assign(
     unreachable: &str,
     warm_start: Option<PyRef<'_, AssignResult>>,
     link_map: Option<PyReadonlyArray1<'_, i64>>,
+    node_labels: Option<Bound<'_, PyAny>>,
 ) -> PyResult<AssignResult> {
+    let labels = node_labels.as_ref();
     let skip_unreachable = match unreachable {
         "error" => false,
         "skip" => true,
@@ -937,18 +934,19 @@ fn assign(
     let link_preload = preload(link_preload, net.network.num_links(), "link_preload")?;
     let turn_preload = preload(turn_preload, net.turns.num_turns(), "turn_preload")?;
 
-    let link_map = match &warm_start {
-        Some(earlier) => warm_link_map(&earlier.network.bind(py).borrow(), net, link_map)?,
-        None if link_map.is_some() => return Err(msg("link_map needs warm_start")),
-        None => None,
-    };
-    let warm_paths = match &warm_start {
-        Some(earlier) => warm_paths(earlier, &class_names)?,
-        None => Vec::new(),
+    // The Python layer always matches the links by id and passes `link_map` with `warm_start`.
+    let (warm_paths, link_map) = match (&warm_start, link_map) {
+        (Some(earlier), Some(map)) => (
+            warm_paths(earlier, &class_names)?,
+            warm_link_map(&earlier.network.bind(py).borrow(), net, &map)?,
+        ),
+        (None, None) => (Vec::new(), Vec::new()),
+        (Some(_), None) => return Err(msg("warm_start needs link_map")),
+        (None, Some(_)) => return Err(msg("link_map needs warm_start")),
     };
     let warm = warm_start.is_some().then(|| core::WarmStart {
         paths: &warm_paths,
-        link_map: link_map.as_deref(),
+        link_map: Some(&link_map),
     });
 
     let unrouted = if skip_unreachable {
@@ -995,6 +993,7 @@ fn assign(
             &specs,
             options,
             warm.as_ref(),
+            labels,
         )?
     } else {
         // A missing preload is zero; adding zero leaves the delays unchanged.
@@ -1014,6 +1013,7 @@ fn assign(
             &specs,
             options,
             warm.as_ref(),
+            labels,
         )?
     };
     drop(net_ref);
@@ -1059,27 +1059,14 @@ fn warm_paths<'a>(
     Ok(paths)
 }
 
-/// Checks `link_map` (-1 marks a removed link) and converts it for the core. Without one, both
-/// networks must have the same links, because ids would otherwise silently mean other roads.
+/// Checks `link_map` (the new position of each link of the earlier network, -1 if removed)
+/// and converts it for the core.
 fn warm_link_map(
     earlier: &Network,
     current: &Network,
-    link_map: Option<PyReadonlyArray1<'_, i64>>,
-) -> PyResult<Option<Vec<u32>>> {
+    map: &PyReadonlyArray1<'_, i64>,
+) -> PyResult<Vec<u32>> {
     let (old, new) = (earlier.network.num_links(), current.network.num_links());
-    let Some(map) = link_map else {
-        let ends = |n: &core::Network, l: u32| (n.from_node(l), n.to_node(l));
-        let same = old == new
-            && (0..new as u32).all(|l| ends(&earlier.network, l) == ends(&current.network, l));
-        return if same {
-            Ok(None)
-        } else {
-            Err(msg(
-                "warm_start is for a network with different links: pass link_map, the new id of \
-                 every link of the earlier network (-1 if removed)",
-            ))
-        };
-    };
     let map = map.as_array();
     if map.len() != old {
         return Err(msg(format!(
@@ -1096,8 +1083,7 @@ fn warm_link_map(
                 new as i64 - 1
             ))),
         })
-        .collect::<PyResult<_>>()
-        .map(Some)
+        .collect()
 }
 
 /// A preload argument as a vector of `expected` non-negative volumes.
@@ -1130,8 +1116,6 @@ struct Solved {
     objective: f64,
 }
 
-/// Runs the solver with the GIL released, then evaluates times and the objective with the
-/// same delay functions.
 /// Turns a solver failure into a Python error. For demand no allowed path serves, it names
 /// the offending origin-destination pairs rather than only the first one found.
 fn solver_error(
@@ -1139,7 +1123,15 @@ fn solver_error(
     net: &Network,
     specs: &[core::ClassSpec<'_>],
     class_names: &[String],
+    labels: Option<&Bound<'_, PyAny>>,
 ) -> PyErr {
+    // The caller's id of a node position, or the position when no ids were given.
+    let label = |position: u32| -> String {
+        labels
+            .and_then(|l| l.get_item(position as usize).ok())
+            .and_then(|id| id.repr().ok())
+            .map_or_else(|| position.to_string(), |text| text.to_string())
+    };
     if matches!(error, core::SolverError::ClassUnreachable { .. })
         && let Ok(all) = core::find_unrouted(&net.network, &net.turns, specs)
         && !all.is_empty()
@@ -1151,7 +1143,10 @@ fn solver_error(
             .map(|u| {
                 format!(
                     "{} -> {} (class {}, {} trips)",
-                    u.origin, u.destination, class_names[u.class], u.flow
+                    label(u.origin),
+                    label(u.destination),
+                    class_names[u.class],
+                    u.flow
                 )
             })
             .collect();
@@ -1169,6 +1164,8 @@ fn solver_error(
     err(error)
 }
 
+/// Runs the solver with the GIL released, then evaluates times and the objective with the
+/// same delay functions.
 #[allow(clippy::too_many_arguments)]
 fn solve<V: core::Vdf + Sync, T: core::Vdf + Sync>(
     py: Python<'_>,
@@ -1180,6 +1177,7 @@ fn solve<V: core::Vdf + Sync, T: core::Vdf + Sync>(
     specs: &[core::ClassSpec<'_>],
     options: core::GradientProjectionOptions,
     warm: Option<&core::WarmStart<'_>>,
+    labels: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Solved> {
     let (network, turns) = (&net.network, &net.turns);
     let run = || match warm {
@@ -1195,7 +1193,7 @@ fn solve<V: core::Vdf + Sync, T: core::Vdf + Sync>(
             Some(pool) => pool.install(run),
             None => run(),
         })
-        .map_err(|e| solver_error(e, net, specs, class_names))?;
+        .map_err(|e| solver_error(e, net, specs, class_names, labels))?;
 
     let link_time: Vec<f64> = (0..net.network.num_links())
         .map(|l| link_vdf.cost_at(l, result.link_volume[l]))
@@ -1203,11 +1201,13 @@ fn solve<V: core::Vdf + Sync, T: core::Vdf + Sync>(
     let turn_time: Vec<f64> = (0..net.turns.num_turns())
         .map(|t| net.turns.penalty(t) + turn_vdf.cost_at(t, result.turn_volume[t]))
         .collect();
-    let penalties: f64 = (0..net.turns.num_turns())
-        .map(|t| net.turns.penalty(t) * result.turn_volume[t])
-        .sum();
-    let objective =
-        link_vdf.integral(&result.link_volume) + turn_vdf.integral(&result.turn_volume) + penalties;
+    let objective = core::beckmann_objective(
+        &net.turns,
+        link_vdf,
+        turn_vdf,
+        &result.link_volume,
+        &result.turn_volume,
+    );
     Ok(Solved {
         result,
         link_time,
@@ -1253,5 +1253,7 @@ fn _pytraf(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<TrafficClass>()?;
     m.add_class::<AssignResult>()?;
     m.add_function(wrap_pyfunction!(assign, m)?)?;
+    m.add_function(wrap_pyfunction!(read_tntp_trips, m)?)?;
+    m.add_function(wrap_pyfunction!(read_gmns_zone_rows, m)?)?;
     Ok(())
 }

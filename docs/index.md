@@ -1,77 +1,67 @@
 # PyTraf
 
+<img src="assets/logo-caps-light.svg#only-light" alt="PyTraf logo" width="420">
+<img src="assets/logo-caps-dark.svg#only-dark" alt="PyTraf logo" width="420">
+
 **Path-based traffic assignment with turn delays and multiple vehicle classes.**
 
 Version {{ version }} · [Release notes](https://github.com/harisbal/pytraf/releases) · [Source on GitHub](https://github.com/harisbal/pytraf)
 
-PyTraf is an open-source package for **static user-equilibrium traffic assignment** on road networks.
-Given a network and an origin–destination demand matrix, it computes the link and path flows that
-satisfy Wardrop's first principle, solving the problem in path space with gradient projection.
+PyTraf does one thing: traffic assignment. We built it because we wanted a library that installs with a single command, takes a few lines to use, and keeps the paths behind the flows as well as the link volumes.
 
-Its main features are:
+It reads [TNTP](guide/inputs-and-options.md#from-a-tntp-file) and [GMNS](guide/inputs-and-options.md#from-a-gmns-dataset) networks or your own tables, and returns link flows, travel times and the routes people take. Demand modelling, network editing and mapping are left to the tools that already do them well.
 
-- **Path-based equilibration** by gradient projection, with Frank-Wolfe as a reference method. Path
-  flows are retained, so select-link and route-level analyses need no post-processing.
-- **Turn-aware routing**: turn prohibitions, fixed turn penalties and flow-dependent turn delays, handled
-  exactly by labelling links rather than nodes in the shortest-path search.
-- **Multi-class assignment**, with class-specific demand, passenger-car equivalents, generalised link
-  costs (e.g. tolls) and link restrictions.
-- **Background traffic**: fixed preloads on links and turns, such as buses or through traffic.
-- **Tabular results**: link, turn and path results as pandas DataFrames, or as NumPy arrays.
-- **Standard input formats**: TNTP benchmark files, GMNS datasets, or plain tables (pandas DataFrames,
-  NumPy arrays).
-- **Validation** against published equilibrium solutions of the standard test networks.
-- **Performance**: a multi-threaded Rust core, usable from Python or directly from Rust.
+It computes **static user-equilibrium** flows (Wardrop's first principle), solving the problem in path
+space with gradient projection.
+
+```sh
+pip install pytraf
+```
+
+<div class="grid cards features" markdown>
+
+-   :material-rocket-launch:{ .feature-icon } **[Running in minutes](getting-started.md#install)**
+
+    One `pip install`, no compiler. Wheels for Linux, macOS and Windows.
+
+-   :material-source-branch:{ .feature-icon } **[Keeps the paths](guide/use-cases.md#select-link)**
+
+    Every result includes the route flows, so select-link analysis is a table filter.
+
+-   :material-sign-direction:{ .feature-icon } **[Turns that count](guide/python.md#turns)**
+
+    Bans, fixed penalties, and delays that grow with the turn's own traffic.
+
+-   :material-car-multiple:{ .feature-icon } **[Several kinds of traffic](guide/python.md#traffic-classes)**
+
+    Cars, trucks, tolls by value of time, and links closed to some classes.
+
+-   :material-swap-horizontal:{ .feature-icon } **[Interoperable](guide/inputs-and-options.md#file-formats)**
+
+    Reads TNTP, GMNS, pandas and NumPy. Results keep your own ids, so they fit straight into your workflow.
+
+-   :material-speedometer:{ .feature-icon } **[Fast, and checked](benchmarks.md)**
+
+    A multi-threaded Rust core, tested against published solutions of the standard networks.
+
+</div>
 
 ## Example
 
 ```python
 import pytraf
 
-net = pytraf.Network.from_tntp("SiouxFalls_net.tntp")
-demand = pytraf.Demand.from_tntp(net, "SiouxFalls_trips.tntp")
+sioux = pytraf.fetch_tntp("SiouxFalls")   # downloads a test network once
 
-result = net.assign(demand)
-result.links.flow              # vehicles per link
-result.links.table()           # flows, volume/capacity and travel time per link
-result.paths.table()           # equilibrium path flows and times
+result = sioux.network.assign(sioux.demand)
+result.links.flow          # vehicles per link, in the order of net.link_ids
+result.links.to_pandas()   # flow, volume/capacity and time per link
+result.paths.to_pandas()   # equilibrium path flows and times
 ```
 
-<div class="grid cards" markdown>
+The test networks are for academic research only; cite their [source](guide/inputs-and-options.md#fetch-tntp).
 
--   :material-rocket-launch: **Getting started**
-
-    ---
-
-    Install, then work through a small example from start to finish.
-
-    [:octicons-arrow-right-24: Getting started](getting-started.md)
-
--   :material-table: **Python guide**
-
-    ---
-
-    Turn bans, trucks, background traffic and select-link analysis on the same example.
-
-    [:octicons-arrow-right-24: Python guide](guide/python.md)
-
--   :material-lightbulb-on-outline: **How it works**
-
-    ---
-
-    Problem formulation, solution method and convergence measure.
-
-    [:octicons-arrow-right-24: How it works](concepts/how-it-works.md)
-
--   :material-check-decagram: **Benchmarks**
-
-    ---
-
-    Accuracy and run times on the standard test networks.
-
-    [:octicons-arrow-right-24: Benchmarks](benchmarks.md)
-
-</div>
+**Read next:** [Getting started](getting-started.md) · [Python guide](guide/python.md) · [Use cases](guide/use-cases.md) · [How it works](concepts/how-it-works.md) · [Benchmarks](benchmarks.md)
 
 ## Next steps
 
@@ -88,21 +78,8 @@ current limitations, is in the [roadmap](design/roadmap.md).
 
 ## Contributing
 
-Bug reports, questions and pull requests are welcome on
-[GitHub](https://github.com/harisbal/pytraf/issues). For larger changes, please open an issue first to
-discuss the approach.
-
-- **Tests.** Check new solver features against something independent of the code: a published solution,
-  a closed-form equilibrium or an equivalent model.
-- **Design decisions** are recorded in the [decision records](design/decisions/index.md); add one for any change to the model or the API.
-- **Before opening a pull request**, run:
-
-```sh
-cargo fmt --check && cargo clippy --workspace --all-targets
-cargo test --workspace
-maturin develop --release && pytest
-mkdocs build --strict
-```
+Bug reports, questions and pull requests are welcome. The [contributing guide](contributing.md) covers how to
+report a problem, set up the code and open a pull request.
 
 ## Citing PyTraf
 

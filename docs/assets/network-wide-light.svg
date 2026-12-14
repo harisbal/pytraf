@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 306" width="690" height="306" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title id="t">The Home to Work example network</title><desc id="d">Five one-way links. Home connects to ring by ring-1 and to centre by centre-1. Ring connects to work by ring-2. Centre connects to work by centre-2 and to ring by shortcut. Each link shows its free-flow time in minutes and its capacity in vehicles per hour.</desc>
+<line x1="87.0" y1="163.4" x2="294.5" y2="231.4" stroke="#c2c2c2" stroke-width="4.0"/><polygon points="304.0,234.6 292.8,236.7 296.2,226.2" fill="#c2c2c2"/>
+<line x1="386.0" y1="234.6" x2="593.5" y2="166.6" stroke="#c2c2c2" stroke-width="4.0"/><polygon points="603.0,163.4 595.2,171.8 591.8,161.3" fill="#c2c2c2"/>
+<line x1="87.0" y1="136.6" x2="294.5" y2="68.6" stroke="#c2c2c2" stroke-width="4.0"/><polygon points="304.0,65.4 296.2,73.8 292.8,63.3" fill="#c2c2c2"/>
+<line x1="386.0" y1="65.4" x2="593.5" y2="133.4" stroke="#c2c2c2" stroke-width="4.0"/><polygon points="603.0,136.6 591.8,138.7 595.2,128.2" fill="#c2c2c2"/>
+<line x1="345.0" y1="70.0" x2="345.0" y2="220.0" stroke="#c2c2c2" stroke-width="4.0"/><polygon points="345.0,230.0 339.5,220.0 350.5,220.0" fill="#c2c2c2"/>
+<text x="183.2" y="233.4" text-anchor="middle" fill="#191919" font-size="14">ring-1</text><text x="183.2" y="253.2" text-anchor="middle" fill="#666666" font-size="12.5">6 min, 2,000 veh/h</text>
+<text x="506.8" y="233.4" text-anchor="middle" fill="#191919" font-size="14">ring-2</text><text x="506.8" y="253.2" text-anchor="middle" fill="#666666" font-size="12.5">6 min, 2,000 veh/h</text>
+<text x="183.2" y="60.1" text-anchor="middle" fill="#191919" font-size="14">centre-1</text><text x="183.2" y="79.9" text-anchor="middle" fill="#666666" font-size="12.5">4 min, 1,500 veh/h</text>
+<text x="506.2" y="62.1" text-anchor="middle" fill="#191919" font-size="14">centre-2</text><text x="506.2" y="81.9" text-anchor="middle" fill="#666666" font-size="12.5">4 min, 800 veh/h</text>
+<text x="355.0" y="146.8" text-anchor="start" fill="#191919" font-size="14">shortcut</text><text x="355.0" y="166.5" text-anchor="start" fill="#666666" font-size="12.5">1 min, 1,000 veh/h</text>
+<rect x="9.0" y="136.0" width="74" height="28" rx="14.0" fill="#ffffff" stroke="#191919" stroke-width="1.5"/><text x="46" y="154.6" text-anchor="middle" fill="#191919" font-weight="600" font-size="14">home</text>
+<rect x="308.0" y="38.0" width="74" height="28" rx="14.0" fill="#ffffff" stroke="#191919" stroke-width="1.5"/><text x="345" y="56.6" text-anchor="middle" fill="#191919" font-weight="600" font-size="14">centre</text>
+<rect x="308.0" y="234.0" width="74" height="28" rx="14.0" fill="#ffffff" stroke="#191919" stroke-width="1.5"/><text x="345" y="252.6" text-anchor="middle" fill="#191919" font-weight="600" font-size="14">ring</text>
+<rect x="607.0" y="136.0" width="74" height="28" rx="14.0" fill="#ffffff" stroke="#191919" stroke-width="1.5"/><text x="644" y="154.6" text-anchor="middle" fill="#191919" font-weight="600" font-size="14">work</text>
+<text x="345.0" y="298" text-anchor="middle" fill="#666666" font-size="12.5">3,000 trips from home to work in one hour</text>
+</svg>

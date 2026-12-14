@@ -1,45 +1,42 @@
 #!/usr/bin/env python3
-"""Downloads a TNTP benchmark network into data/tntp/<Name>/.
+"""Downloads TNTP test networks into data/tntp/<Name>/.
 
     python data/tntp/fetch.py ChicagoRegional Philadelphia
+    python data/tntp/fetch.py --list
 
-Files come from https://github.com/bstabler/TransportationNetworks. The small networks
-(SiouxFalls, Anaheim, ChicagoSketch) are already in the repository.
+The names, URLs and checksums are those of `pytraf.fetch_tntp` (python/pytraf/_tntp_data.py):
+files come from https://github.com/bstabler/TransportationNetworks at one pinned commit and are
+checked against a SHA-256. The upstream data is for academic research purposes only; cite the
+source. Files that are already there and match are kept.
 """
 
+import importlib.util
 import sys
-import urllib.request
 from pathlib import Path
 
-BASE = "https://raw.githubusercontent.com/bstabler/TransportationNetworks/master"
+HERE = Path(__file__).resolve().parent
 
-# name used here -> (upstream folder, [files to download])
-NETWORKS = {
-    "SiouxFalls": ("SiouxFalls", ["SiouxFalls_net.tntp", "SiouxFalls_trips.tntp", "SiouxFalls_flow.tntp"]),
-    "Anaheim": ("Anaheim", ["Anaheim_net.tntp", "Anaheim_trips.tntp", "Anaheim_flow.tntp"]),
-    "ChicagoSketch": ("Chicago-Sketch", ["ChicagoSketch_net.tntp", "ChicagoSketch_trips.tntp", "ChicagoSketch_flow.tntp"]),
-    "ChicagoRegional": ("chicago-regional", ["ChicagoRegional_net.tntp", "ChicagoRegional_trips.tntp", "ChicagoRegional_flow.tntp"]),
-    "Philadelphia": ("Philadelphia", ["Philadelphia_net.tntp", "Philadelphia_trips.tntp"]),
-    "Winnipeg": ("Winnipeg", ["Winnipeg_net.tntp", "Winnipeg_trips.tntp", "Winnipeg_flow.tntp"]),
-    "Barcelona": ("Barcelona", ["Barcelona_net.tntp", "Barcelona_trips.tntp", "Barcelona_flow.tntp"]),
-}
+
+def load_catalog():
+    """The catalog module, loaded by path so the compiled extension is not needed."""
+    path = HERE.parents[1] / "python" / "pytraf" / "_tntp_data.py"
+    spec = importlib.util.spec_from_file_location("_tntp_data", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
 def main(names):
-    here = Path(__file__).resolve().parent
+    catalog = load_catalog()
+    if names == ["--list"]:
+        print("\n".join(catalog.names()))
+        return
     for name in names:
-        if name not in NETWORKS:
-            sys.exit(f"unknown network '{name}'; choose from {', '.join(NETWORKS)}")
-        folder, files = NETWORKS[name]
-        target = here / name
-        target.mkdir(exist_ok=True)
-        for file in files:
-            path = target / file
-            if path.exists():
-                print(f"{name}/{file}: already there")
-                continue
-            print(f"{name}/{file}: downloading ...", flush=True)
-            urllib.request.urlretrieve(f"{BASE}/{folder}/{file}", path)
+        if name not in catalog.NETWORKS:
+            sys.exit(f"unknown network '{name}'; choose from {', '.join(catalog.names())}")
+    for name in names:
+        catalog.fetch(name, HERE, log=lambda line: print(line, flush=True))
         print(f"{name}: done")
 
 

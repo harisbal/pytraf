@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 _CARGO = Path(__file__).resolve().parent.parent / "Cargo.toml"
-VERSION = re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"', _CARGO.read_text(), re.S).group(1)
+VERSION = re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"', _CARGO.read_text(), re.DOTALL).group(1)
 
 
 def on_config(config):

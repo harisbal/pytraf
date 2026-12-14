@@ -826,6 +826,22 @@ pub fn gradient_projection<V: Vdf>(
     gradient_projection_with_turn_delays(network, turns, vdf, &no_delay, demand, options)
 }
 
+/// The Beckmann objective at the given link and turn volumes: the link and turn delay
+/// integrals plus the fixed turn penalties. It is the objective of the equilibrium only for
+/// one class with PCE 1, where volumes are vehicle flows.
+pub fn beckmann_objective<V: Vdf, T: Vdf>(
+    turns: &TurnTable,
+    vdf: &V,
+    turn_vdf: &T,
+    link_volume: &[f64],
+    turn_volume: &[f64],
+) -> f64 {
+    let penalties: f64 = (0..turns.num_turns())
+        .map(|t| turns.penalty(t) * turn_volume[t])
+        .sum();
+    vdf.integral(link_volume) + turn_vdf.integral(turn_volume) + penalties
+}
+
 /// Gradient projection, one class, where turns also have a flow-dependent delay
 /// `turn_vdf`, indexed by turn id.
 pub fn gradient_projection_with_turn_delays<V: Vdf, T: Vdf>(
@@ -852,11 +868,8 @@ pub fn gradient_projection_with_turn_delays<V: Vdf, T: Vdf>(
         other => other,
     })?;
     // One class with PCE 1: volumes are the vehicle flows, so the Beckmann objective applies.
-    let penalties: f64 = (0..turns.num_turns())
-        .map(|t| turns.penalty(t) * multi.turn_volume[t])
-        .sum();
     let objective =
-        vdf.integral(&multi.link_volume) + turn_vdf.integral(&multi.turn_volume) + penalties;
+        beckmann_objective(turns, vdf, turn_vdf, &multi.link_volume, &multi.turn_volume);
     let class = multi.classes.pop().expect("one class");
     Ok(GradientProjectionResult {
         link_flow: class.link_flow,

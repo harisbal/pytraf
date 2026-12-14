@@ -1,5 +1,7 @@
 # 0012. Unreachable demand: an error by default, skipped on request
 
+*Amended by [0005](0005-python-api.md): `unrouted.flow` is the total and `unrouted.by_class` splits it, `table()` is `to_pandas()`, and a node the network does not have is an error even with `unreachable="skip"`.*
+
 **Decision.** `assign` takes `unreachable="error"` (default) or `"skip"`. With `"skip"`, demand between nodes that
 no allowed path joins is removed before the solve and reported in the result (`unrouted_flow`, `unrouted()`,
 `unrouted_table()`). The core exposes `find_unrouted` and `OdDemand::retain` for the same purpose.

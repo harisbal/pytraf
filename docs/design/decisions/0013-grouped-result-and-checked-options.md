@@ -1,5 +1,7 @@
 # 0013. A grouped result, checked options and `network.assign`
 
+*Amended by [0005](0005-python-api.md): tables come from `to_pandas()`, classes are selected by name or position everywhere, `volume` includes the preload, and the names from before 0.2.0 are removed.*
+
 **Decision.** The Python result is grouped by what it describes instead of a flat list of names:
 
 - `result.links` and `result.turns` each hold `flow` (vehicles), `by_class`, `volume` (car units), `preload`,

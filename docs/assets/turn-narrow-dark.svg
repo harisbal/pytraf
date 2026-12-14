@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 308" width="360" height="308" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif">
+<title id="t">Anatomy of a turn</title><desc id="d">A turn is a from link, a node and a to link. At the node centre, link centre-1 arrives. The turn onto centre-2 is allowed. The turn onto shortcut is banned, drawn as a dashed red line with a cross.</desc>
+<line x1="12" y1="128" x2="114.0" y2="128" stroke="#474747" stroke-width="10"/><polygon points="128.0,128 110.0,117 110.0,139" fill="#474747"/>
+<line x1="232.0" y1="128" x2="330" y2="128" stroke="#474747" stroke-width="10"/><polygon points="348,128 330,117 330,139" fill="#474747"/>
+<line x1="180.0" y1="180" x2="180.0" y2="210" stroke="#474747" stroke-width="10"/><polygon points="180.0,230 169.0,212 191.0,212" fill="#474747"/>
+<circle cx="180.0" cy="128" r="52" fill="#1e2129" stroke="#efefef" stroke-width="1.5"/>
+<text x="180.0" y="66" text-anchor="middle" fill="#9c9c9c" font-size="12">node centre</text>
+<path d="M136.0 116 L210.0 116" stroke="#338ced" stroke-width="4" fill="none"/><polygon points="224.0,116 208.0,108 208.0,124" fill="#338ced"/>
+<path d="M136.0 140 Q172.0 148 180.0 168" stroke="#f06a6b" stroke-width="4" stroke-dasharray="6 4" fill="none"/><g stroke="#f06a6b" stroke-width="4" stroke-linecap="round"><line x1="150.0" y1="150" x2="166.0" y2="166"/><line x1="166.0" y1="150" x2="150.0" y2="166"/></g>
+<text x="12" y="108" fill="#efefef" font-size="13">centre-1</text><text x="12" y="162" fill="#9c9c9c" font-size="12">from link</text>
+<text x="348" y="108" text-anchor="end" fill="#efefef" font-size="13">centre-2</text><text x="348" y="162" text-anchor="end" fill="#9c9c9c" font-size="12">to link</text>
+<text x="202.0" y="202" fill="#efefef" font-size="13">shortcut</text><text x="202.0" y="220" fill="#9c9c9c" font-size="12">to link</text>
+<line x1="12" y1="256" x2="40" y2="256" stroke="#338ced" stroke-width="4"/><text x="50" y="261" fill="#efefef" font-size="13">centre-1 to centre-2 at centre: allowed</text>
+<line x1="12" y1="284" x2="40" y2="284" stroke="#f06a6b" stroke-width="4" stroke-dasharray="6 4"/><text x="50" y="289" fill="#efefef" font-size="13">centre-1 to shortcut at centre: banned</text>
+</svg>

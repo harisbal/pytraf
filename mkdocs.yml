@@ -12,6 +12,8 @@ hooks:
 
 theme:
   name: material
+  logo: assets/icon-dark.svg
+  favicon: assets/icon-light.svg
   features:
     - navigation.sections
     - navigation.indexes
@@ -41,14 +43,20 @@ theme:
 nav:
   - Home: index.md
   - Getting started: getting-started.md
+  - Benchmarks: benchmarks.md
   - User guide:
       - Python guide: guide/python.md
-      - Rust guide: guide/rust.md
-  - Concepts:
+      - Use cases: guide/use-cases.md
+      - Inputs and options: guide/inputs-and-options.md
       - How it works: concepts/how-it-works.md
-  - Benchmarks: benchmarks.md
-  - Changelog: changelog.md
-  - Design:
+      - Rust guide: guide/rust.md
+  - Reference:
+      - Python API: reference/python.md
+      - Rust API: reference/rust.md
+  - Project:
+      - Contributing: contributing.md
+      - Changelog: changelog.md
+      - Roadmap and limitations: design/roadmap.md
       - Architecture: design/architecture.md
       - Decision records:
           - design/decisions/index.md
@@ -66,10 +74,6 @@ nav:
           - "0012 Skip unreachable demand": design/decisions/0012-skip-unreachable-demand.md
           - "0013 Grouped result": design/decisions/0013-grouped-result-and-checked-options.md
           - "0014 Warm starts": design/decisions/0014-warm-starts.md
-      - Roadmap and limitations: design/roadmap.md
-  - Reference:
-      - Python API: reference/python.md
-      - Rust API: reference/rust.md
 
 markdown_extensions:
   - admonition
@@ -95,9 +99,14 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
 
+extra_css:
+  - stylesheets/benchmarks.css
+  - stylesheets/guide.css
+
 extra_javascript:
   - javascripts/mathjax.js
   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+  - javascripts/benchmarks.js
 
 plugins:
   - search

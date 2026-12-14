@@ -24,8 +24,8 @@ fn free_turns_match_node_based_dijkstra() {
         for origin in 0..net.network.num_nodes() as u32 {
             let node_based = dijkstra(&net.network, costs, origin, &net.is_endpoint);
             let tree = dijkstra_turns(&net.network, &turns, costs, &turn_costs, origin);
-            for node in 0..net.network.num_nodes() {
-                let (got, want) = (tree.node_dist(node as u32), node_based.dist[node]);
+            for (node, &want) in node_based.dist.iter().enumerate() {
+                let got = tree.node_dist(node as u32);
                 assert!(
                     (got - want).abs() < 1e-9,
                     "origin {origin} node {node}: {got} vs {want}"

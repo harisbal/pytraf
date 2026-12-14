@@ -1,5 +1,7 @@
 # 0009. GMNS input: zones span nodes, movements restrict listed links
 
+*Amended by [0005](0005-python-api.md): `Demand.from_gmns` no longer takes the network, and a zone's trips are split over its nodes in `assign`. GMNS ids stay strings, and a reverse copy is named `<link_id>:reverse`.*
+
 **Decision.** `pytraf-io` reads GMNS datasets (`node`, `link`, optional `movement` and `config`) in Rust. Four rules
 follow from the specification and from trying the official Lima example.
 

@@ -3,11 +3,11 @@
 ```mermaid
 flowchart LR
     subgraph Python
-        P[pytraf package<br/>DataFrame helpers, stubs]
+        P[pytraf package<br/>public API, ids, tables]
     end
     subgraph Rust workspace
         PY[crates/python<br/>PyO3 bindings]
-        IO[crates/io<br/>TNTP reader]
+        IO[crates/io<br/>TNTP and GMNS readers]
         CORE[crates/core<br/>network, turns, solvers]
     end
     P --> PY
@@ -18,6 +18,21 @@ flowchart LR
 
 The core takes typed arrays and does no file IO, so Rust and Python users call the same code. File
 formats live in `pytraf-io`; the bindings convert numpy arrays into core types and back.
+
+Rust works on positions only. The Python package owns the caller's ids and translates them on the way in and back
+on the way out ([decision 0005](decisions/0005-python-api.md)).
+
+## Modules of `pytraf` (Python)
+
+| module | responsibility |
+|---|---|
+| `model` | `Network`, `Demand`, `TrafficClass` and `assign` |
+| `turns` | `BANNED` and `Delay`, the turn rules of `Network.from_tables` |
+| `results` | `AssignResult` and the objects it groups |
+| `options` | the `Order` and `Unreachable` choices |
+| `datasets` | `fetch_tntp`; the catalogue and download code are in `_tntp_data` |
+| `_ids` | reading ids and looking them up |
+| `_pytraf` | the Rust extension (private) |
 
 ## Modules of `pytraf-core`
 
@@ -32,6 +47,7 @@ formats live in `pytraf-io`; the bindings convert numpy arrays into core types a
 | `path_store` | per-origin tree of path steps; per-OD path sets |
 | `order` | origin order for Gauss-Seidel sweeps |
 | `gradient_projection` | the main solver, single and multi-class |
+| `warm_start` | starting paths from an earlier result |
 
 ## Data layout
 
