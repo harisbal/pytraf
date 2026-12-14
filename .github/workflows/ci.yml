@@ -41,7 +41,7 @@ jobs:
       matrix:
         # The oldest supported Python and a recent one; the wheel is the same for all versions.
         include:
-          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.9" }   # not available on newer images
           - { os: ubuntu-latest, python: "3.13" }
           - { os: windows-latest, python: "3.13" }
           - { os: macos-latest, python: "3.13" }
