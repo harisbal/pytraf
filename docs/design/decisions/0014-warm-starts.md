@@ -1,5 +1,7 @@
 # 0014. Warm starts: keep the paths that still work, reassign the rest
 
+*Amended by [0005](0005-python-api.md): `link_map` is removed; links of the two networks are matched by id.*
+
 **Decision.** `assign(..., warm_start=result)` starts from the paths of an earlier result instead of from an
 all-or-nothing assignment.
 

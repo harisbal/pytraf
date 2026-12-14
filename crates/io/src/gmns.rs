@@ -679,6 +679,34 @@ pub fn parse_zone_demand(
     zone_nodes: &HashMap<String, Vec<u32>>,
     options: &DemandOptions,
 ) -> Result<GmnsDemand, GmnsError> {
+    let rows = parse_zone_rows(reader, options)?;
+    expand_zone_rows(
+        &rows.origins,
+        &rows.destinations,
+        &rows.flows,
+        zone_nodes,
+        options.skip_unknown_zones,
+    )
+}
+
+/// The rows of a zone-to-zone demand file as they are written: zone ids and flow.
+#[derive(Debug, Default)]
+pub struct ZoneRows {
+    pub origins: Vec<String>,
+    pub destinations: Vec<String>,
+    pub flows: Vec<f64>,
+}
+
+/// Reads the rows of a zone-to-zone demand file without looking at any network. Rows with
+/// zero flow are left out; `options.skip_unknown_zones` plays no part here.
+pub fn read_zone_rows(
+    path: impl AsRef<Path>,
+    options: &DemandOptions,
+) -> Result<ZoneRows, GmnsError> {
+    parse_zone_rows(open(path.as_ref())?, options)
+}
+
+pub fn parse_zone_rows(reader: impl Read, options: &DemandOptions) -> Result<ZoneRows, GmnsError> {
     let table = Table::parse("demand", reader)?;
     let column = |name: &str, what: &'static str| {
         table
@@ -694,6 +722,37 @@ pub fn parse_zone_demand(
     let destination_col = column(&options.destination, "destination zone column")?;
     let flow_col = column(&options.flow, "flow column")?;
 
+    let mut result = ZoneRows::default();
+    for row in table.rows() {
+        let flow = row.required_number(flow_col, "flow")?;
+        if flow < 0.0 {
+            return Err(row.error("flow must be >= 0".to_string()));
+        }
+        if flow == 0.0 {
+            continue;
+        }
+        result
+            .origins
+            .push(row.required_text(origin_col, "origin")?.to_string());
+        result.destinations.push(
+            row.required_text(destination_col, "destination")?
+                .to_string(),
+        );
+        result.flows.push(flow);
+    }
+    Ok(result)
+}
+
+/// Splits zone-to-zone rows over the nodes of their zones, as [`read_demand`] describes.
+/// Rows whose zone has no node are an error unless `skip_unknown_zones`, in which case their
+/// flow is summed in [`GmnsDemand::skipped_flow`].
+pub fn expand_zone_rows<S: AsRef<str>>(
+    origins: &[S],
+    destinations: &[S],
+    flows: &[f64],
+    zone_nodes: &HashMap<String, Vec<u32>>,
+    skip_unknown_zones: bool,
+) -> Result<GmnsDemand, GmnsError> {
     let mut result = GmnsDemand {
         demand: Demand {
             num_zones: zone_nodes.len(),
@@ -703,20 +762,10 @@ pub fn parse_zone_demand(
         },
         skipped_flow: 0.0,
     };
-    for row in table.rows() {
-        let flow = row.required_number(flow_col, "flow")?;
-        if flow < 0.0 {
-            return Err(row.error("flow must be >= 0".to_string()));
-        }
-        if flow == 0.0 {
-            continue;
-        }
-        let origin = row.required_text(origin_col, "origin")?;
-        let destination = row.required_text(destination_col, "destination")?;
-        let (Some(origins), Some(destinations)) =
-            (zone_nodes.get(origin), zone_nodes.get(destination))
-        else {
-            if options.skip_unknown_zones {
+    for ((origin, destination), &flow) in origins.iter().zip(destinations).zip(flows) {
+        let (origin, destination) = (origin.as_ref(), destination.as_ref());
+        let (Some(from), Some(to)) = (zone_nodes.get(origin), zone_nodes.get(destination)) else {
+            if skip_unknown_zones {
                 result.skipped_flow += flow;
                 continue;
             }
@@ -727,9 +776,9 @@ pub fn parse_zone_demand(
             };
             return Err(GmnsError::UnknownZone(unknown.to_string()));
         };
-        let share = flow / (origins.len() * destinations.len()) as f64;
-        for &o in origins {
-            for &d in destinations {
+        let share = flow / (from.len() * to.len()) as f64;
+        for &o in from {
+            for &d in to {
                 result.demand.origins.push(o);
                 result.demand.destinations.push(d);
                 result.demand.flows.push(share);

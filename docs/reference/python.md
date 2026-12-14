@@ -1,5 +1,8 @@
 # Python API reference
 
+Links and nodes are known by your ids (integers or strings) everywhere; arrays are in the order of
+`Network.link_ids` and `Network.node_ids`. See [Ids](../guide/python.md#ids).
+
 ## Classes
 
 ::: pytraf.Network
@@ -7,6 +10,14 @@
 ::: pytraf.Demand
 
 ::: pytraf.TrafficClass
+
+## Turn rules
+
+Values for the `turns` dict of `Network.from_tables`: a number of minutes, or one of these.
+
+::: pytraf.BANNED
+
+::: pytraf.Delay
 
 ## Results
 
@@ -41,3 +52,7 @@
 ## Functions
 
 ::: pytraf.assign
+
+::: pytraf.fetch_tntp
+
+::: pytraf.TntpData

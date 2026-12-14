@@ -4,19 +4,26 @@
 ``result.paths`` the paths, ``result.unrouted`` the demand that was left out and
 ``result.diagnostics`` how the solver got there. The convergence summary
 (``converged``, ``iterations``, ``relative_gap``) is on the result itself.
+
+Arrays are positional: ``result.links.flow`` is in the order of ``network.link_ids``, and the link
+and node numbers in ``paths.arrays()`` are positions in ``network.link_ids`` and
+``network.node_ids``. Tables (``to_pandas()``) carry the ids.
 """
 
 from __future__ import annotations
 
-import warnings
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 import numpy as np
 from numpy.typing import NDArray
 
-from ._pytraf import Network, _RawResult
+from ._pytraf import _RawResult
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .model import Network
 
 __all__ = [
     "AssignResult",
@@ -44,14 +51,30 @@ def _fixed(array: NDArray[Any]) -> NDArray[Any]:
     return array
 
 
+def _select(names: Sequence[str], which: Union[int, str, None]) -> List[int]:
+    """The positions of the classes a ``classes`` argument selects: all of them for ``None``,
+    else the one with that name (KeyError) or position (IndexError)."""
+    if which is None:
+        return list(range(len(names)))
+    if isinstance(which, str):
+        if which not in names:
+            raise KeyError(f"no class named {which!r}; the classes are {list(names)}")
+        return [list(names).index(which)]
+    if isinstance(which, (int, np.integer)) and not isinstance(which, bool):
+        if not 0 <= which < len(names):
+            raise IndexError(f"class {which} out of range ({len(names)} classes)")
+        return [int(which)]
+    raise TypeError("select a class by name (str) or position (int), or None for all")
+
+
 class ClassFlows(Sequence):
-    """Vehicles per class, as one array per class.
+    """One value per class, such as the vehicles per link of each class.
 
     Index by position (``flows[0]``) or by class name (``flows["truck"]``); iterate for
-    the arrays in class order.
+    the values in class order.
     """
 
-    def __init__(self, names: Sequence[str], arrays: Sequence[NDArray[np.float64]]) -> None:
+    def __init__(self, names: Sequence[str], arrays: Sequence[Any]) -> None:
         self._names = list(names)
         self._arrays = list(arrays)
 
@@ -71,7 +94,7 @@ class ClassFlows(Sequence):
                 raise KeyError(f"no class named {key!r}; the classes are {self._names}") from None
         return self._arrays[key]
 
-    def __iter__(self) -> Iterator[NDArray[np.float64]]:
+    def __iter__(self) -> Iterator[Any]:
         return iter(self._arrays)
 
     def __repr__(self) -> str:
@@ -83,20 +106,10 @@ class _Elements:
 
     _prefix = ""  # "link" or "turn": the names of the raw result's attributes
 
-    def __init__(self, raw: _RawResult, class_names: Sequence[str]) -> None:
+    def __init__(self, raw: _RawResult, class_names: Sequence[str], network: Network) -> None:
         self._raw = raw
         self._class_names = list(class_names)
-
-    @cached_property
-    def volume(self) -> NDArray[np.float64]:
-        """Flow in car units (vehicles times their PCE), summed over the classes. This is
-        what the delay functions see, without the preload."""
-        return _fixed(getattr(self._raw, f"{self._prefix}_volume"))
-
-    @cached_property
-    def time(self) -> NDArray[np.float64]:
-        """Travel time at the final volumes, preload included."""
-        return _fixed(getattr(self._raw, f"{self._prefix}_time"))
+        self._network = network
 
     @cached_property
     def preload(self) -> Optional[NDArray[np.float64]]:
@@ -105,14 +118,26 @@ class _Elements:
         return None if preload is None else _fixed(preload)
 
     @cached_property
+    def volume(self) -> NDArray[np.float64]:
+        """Flow in car units (vehicles times their PCE) summed over the classes, plus the
+        preload. This is what the delay functions see."""
+        volume = getattr(self._raw, f"{self._prefix}_volume")
+        return _fixed(volume if self.preload is None else volume + self.preload)
+
+    @cached_property
+    def time(self) -> NDArray[np.float64]:
+        """Travel time at the final volumes, preload included."""
+        return _fixed(getattr(self._raw, f"{self._prefix}_time"))
+
+    @cached_property
     def by_class(self) -> ClassFlows:
-        """Vehicles per class. Index by position or by class name."""
+        """Vehicles per class, without the preload. Index by position or by class name."""
         arrays = getattr(self._raw, f"class_{self._prefix}_flow")
         return ClassFlows(self._class_names, [_fixed(a) for a in arrays])
 
     @cached_property
     def flow(self) -> NDArray[np.float64]:
-        """Vehicles of all classes (not weighted by PCE)."""
+        """Vehicles of all classes (not weighted by PCE), without the preload."""
         return _fixed(np.sum(list(self.by_class), axis=0))
 
     def _flow_columns(self) -> Dict[str, NDArray[np.float64]]:
@@ -129,63 +154,56 @@ class _Elements:
 
 
 class LinkResults(_Elements):
-    """Flows and times per link, indexed by link id."""
+    """Flows and times per link, in the order of ``network.link_ids``."""
 
     _prefix = "link"
 
-    def __init__(self, raw: _RawResult, class_names: Sequence[str]) -> None:
-        super().__init__(raw, class_names)
-        self._network: Network = raw.network
-
     @cached_property
     def voc(self) -> NDArray[np.float64]:
-        """Volume over capacity: ``volume`` plus the preload, divided by the capacity."""
-        total = self.volume if self.preload is None else self.volume + self.preload
-        return _fixed(total / self._network.capacity)
+        """Volume over capacity (``volume`` already includes the preload)."""
+        return _fixed(self.volume / self._network.capacity)
 
-    def table(self) -> Any:
-        """One row per link as a pandas DataFrame.
+    def to_pandas(self) -> Any:
+        """One row per link as a pandas DataFrame, indexed by ``link_id``.
 
-        Columns: ``link_id`` for GMNS networks, ``from_node``, ``to_node``, ``flow``
-        (vehicles of all classes), ``flow_<class>`` when there are several classes,
-        ``volume`` (in car units), ``preload`` if one was given, ``voc`` (volume plus
-        preload over capacity) and ``time``.
+        Columns: ``gmns_link_id`` for GMNS networks, ``from_node``, ``to_node`` (node ids),
+        ``flow`` (vehicles of all classes), ``flow_<class>`` when there are several classes,
+        ``volume`` (in car units, preload included), ``preload`` if one was given, ``voc``
+        (volume over capacity) and ``time``.
         """
         net = self._network
         from_node, to_node = net.link_nodes()
-        columns: Dict[str, Any] = {} if net.link_ids is None else {"link_id": net.link_ids}
+        columns: Dict[str, Any] = {}
+        if net.gmns_link_ids is not None:
+            columns["gmns_link_id"] = net.gmns_link_ids
         columns.update(from_node=from_node, to_node=to_node)
         flows = self._flow_columns()
         time = flows.pop("time")
         columns.update(flows)
         columns["voc"] = self.voc
         columns["time"] = time
-        table = _pandas().DataFrame(columns)
-        table.index.name = "link"
-        return table
+        pd = _pandas()
+        return pd.DataFrame(columns, index=pd.Index(net.link_ids, name="link_id"))
 
 
 class TurnResults(_Elements):
-    """Flows and times per turn, indexed by turn id (see ``Network.turn_links``)."""
+    """Flows and times per turn, in turn order (see ``Network.turn_links``)."""
 
     _prefix = "turn"
 
-    def __init__(self, raw: _RawResult, class_names: Sequence[str]) -> None:
-        super().__init__(raw, class_names)
-        self._network: Network = raw.network
+    def to_pandas(self) -> Any:
+        """One row per turn as a pandas DataFrame, indexed by turn number.
 
-    def table(self) -> Any:
-        """One row per turn as a pandas DataFrame.
-
-        Columns: ``from_link``, ``to_link``, ``node``, then the same flow, volume,
-        preload and time columns as the link table (no ``voc``).
+        Columns: ``from_link``, ``to_link`` (link ids), ``node`` (the node id where the turn
+        happens), then the same flow, volume, preload and time columns as the link table (no
+        ``voc``).
         """
         net = self._network
-        from_link, to_link = net.turn_links()
+        from_link, to_link = net._raw.turn_links()
         columns: Dict[str, Any] = {
-            "from_link": from_link,
-            "to_link": to_link,
-            "node": net.link_nodes()[1][from_link],
+            "from_link": net.link_ids[from_link],
+            "to_link": net.link_ids[to_link],
+            "node": net.node_ids[net._to[from_link]],
         }
         columns.update(self._flow_columns())
         table = _pandas().DataFrame(columns)
@@ -194,64 +212,123 @@ class TurnResults(_Elements):
 
 
 class PathResults:
-    """The paths of the final solution, with the flow and travel time of each."""
+    """The paths of the final solution, with the flow and travel time of each.
 
-    def __init__(self, raw: _RawResult, class_names: Sequence[str]) -> None:
+    The attributes hold every class and are positional, like ``result.links.flow``: entry
+    ``i`` of ``flow``, ``time``, ``origin``, ``destination`` and ``class_index`` belongs to
+    path ``i``, and its links are ``links[link_offsets[i]:link_offsets[i + 1]]``. They are
+    the same arrays as in ``arrays()`` under the same names, read-only and cached. Use
+    ``arrays(class)`` or ``to_pandas(class)`` for one class, and ``len(paths)`` for the
+    number of paths.
+    """
+
+    def __init__(self, raw: _RawResult, class_names: Sequence[str], network: Network) -> None:
         self._raw = raw
         self._class_names = list(class_names)
+        self._network = network
 
-    def arrays(self, class_index: int = 0) -> Dict[str, NDArray[Any]]:
-        """Every path of a class as flat arrays.
+    @cached_property
+    def _all(self) -> Dict[str, NDArray[Any]]:
+        return {key: _fixed(value) for key, value in self.arrays().items()}
 
-        Returns ``origin``, ``destination``, ``flow`` and ``time`` (one entry per path),
-        ``link_offsets`` (one more entry) and ``links`` (all link ids back to back; the
-        links of path ``i`` are ``links[link_offsets[i]:link_offsets[i + 1]]``).
+    @property
+    def class_index(self) -> NDArray[np.int64]:
+        """The position of each path's class (see ``result.class_names``)."""
+        return self._all["class_index"]
+
+    @property
+    def origin(self) -> NDArray[np.int64]:
+        """The origin node of each path, as a position in ``network.node_ids``."""
+        return self._all["origin"]
+
+    @property
+    def destination(self) -> NDArray[np.int64]:
+        """The destination node of each path, as a position in ``network.node_ids``."""
+        return self._all["destination"]
+
+    @property
+    def flow(self) -> NDArray[np.float64]:
+        """The vehicles on each path."""
+        return self._all["flow"]
+
+    @property
+    def time(self) -> NDArray[np.float64]:
+        """The travel time of each path, in the units of the link times."""
+        return self._all["time"]
+
+    @property
+    def links(self) -> NDArray[np.int64]:
+        """The links of all paths back to back, as positions in ``network.link_ids``."""
+        return self._all["links"]
+
+    @property
+    def link_offsets(self) -> NDArray[np.int64]:
+        """Where each path starts in ``links``; one more entry than there are paths."""
+        return self._all["link_offsets"]
+
+    def __len__(self) -> int:
+        """The number of paths, over all classes."""
+        return len(self._all["flow"])
+
+    def arrays(self, classes: Union[int, str, None] = None) -> Dict[str, NDArray[Any]]:
+        """The paths of one class, or of all classes, as flat arrays.
+
+        Returns ``class_index`` (the position of the path's class), ``origin``,
+        ``destination``, ``flow`` and ``time`` (one entry per path), ``link_offsets`` (one more
+        entry) and
+        ``links`` (all links back to back; the links of path ``i`` are
+        ``links[link_offsets[i]:link_offsets[i + 1]]``). Origins and destinations are node
+        positions and links are link positions: ``network.node_ids[p["origin"]]`` and
+        ``network.link_ids[p["links"]]`` give the ids.
+
+        Args:
+            classes: A class name or position; ``None`` (default) gives all classes.
 
         Raises:
+            KeyError: If no class has that name.
             IndexError: If the class does not exist.
         """
-        return self._raw.paths(class_index)
+        parts = []
+        for k in _select(self._class_names, classes):
+            p = dict(self._raw.paths(k))
+            p["class_index"] = np.full(len(p["flow"]), k, dtype=np.int64)
+            parts.append(p)
+        if len(parts) == 1:
+            return parts[0]
+        out: Dict[str, NDArray[Any]] = {
+            key: np.concatenate([p[key] for p in parts])
+            for key in ("class_index", "origin", "destination", "flow", "time", "links")
+        }
+        bases = np.cumsum([0] + [len(p["links"]) for p in parts])
+        out["link_offsets"] = np.concatenate(
+            [p["link_offsets"][:-1] + base for p, base in zip(parts, bases)] + [bases[-1:]]
+        ).astype(np.int64)
+        return out
 
-    def table(self, class_index: Optional[int] = None) -> Any:
+    def to_pandas(self, classes: Union[int, str, None] = None) -> Any:
         """One row per path as a pandas DataFrame.
 
-        Columns: ``class`` (when there are several), ``origin``, ``destination``,
-        ``flow``, ``time`` and ``links`` (a tuple of link ids). ``class_index`` limits it
-        to one class.
+        Columns: ``class`` (when the assignment has several classes), ``origin``,
+        ``destination`` (node ids), ``flow``, ``time`` and ``links`` (a tuple of link ids).
+        ``classes`` limits it to one class, by name or position.
         """
-        pd = _pandas()
-        names = self._class_names
-        indices = range(len(names)) if class_index is None else [class_index]
-        tables = []
-        for k in indices:
-            p = self.arrays(k)
-            links = [
-                tuple(int(link) for link in p["links"][a:b])
-                for a, b in zip(p["link_offsets"][:-1], p["link_offsets"][1:])
-            ]
-            table = pd.DataFrame(
-                {
-                    "origin": p["origin"],
-                    "destination": p["destination"],
-                    "flow": p["flow"],
-                    "time": p["time"],
-                    "links": links,
-                }
-            )
-            if len(names) > 1:
-                table.insert(0, "class", names[k])
-            tables.append(table)
-        table = pd.concat(tables, ignore_index=True)
+        net = self._network
+        p = self.arrays(classes)
+        ids = net.link_ids[p["links"]].tolist()
+        links = [tuple(ids[a:b]) for a, b in zip(p["link_offsets"][:-1], p["link_offsets"][1:])]
+        columns: Dict[str, Any] = {
+            "origin": net.node_ids[p["origin"]],
+            "destination": net.node_ids[p["destination"]],
+            "flow": p["flow"],
+            "time": p["time"],
+            "links": links,
+        }
+        if len(self._class_names) > 1:
+            names = np.array(self._class_names, dtype=object)
+            columns = {"class": names[p["class_index"]], **columns}
+        table = _pandas().DataFrame(columns)
         table.index.name = "path"
         return table
-
-    def __call__(self, class_index: int = 0) -> Dict[str, NDArray[Any]]:
-        warnings.warn(
-            "result.paths(class_index) is deprecated, use result.paths.arrays(class_index)",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.arrays(class_index)
 
 
 class UnroutedDemand:
@@ -261,52 +338,46 @@ class UnroutedDemand:
     ``unreachable`` option is ``"error"``.
     """
 
-    def __init__(self, raw: _RawResult, class_names: Sequence[str]) -> None:
+    def __init__(self, raw: _RawResult, class_names: Sequence[str], network: Network) -> None:
         self._raw = raw
         self._class_names = list(class_names)
+        self._network = network
 
     @cached_property
-    def flow(self) -> List[float]:
-        """Trips left out, one total per class."""
-        return list(self._raw.unrouted_flow)
+    def by_class(self) -> ClassFlows:
+        """Trips left out, one total per class. Index by position or by class name."""
+        return ClassFlows(self._class_names, list(self._raw.unrouted_flow))
 
-    @property
-    def total(self) -> float:
+    @cached_property
+    def flow(self) -> float:
         """Trips left out, over all classes."""
-        return float(sum(self.flow))
+        return float(sum(self.by_class))
 
     def arrays(self) -> Dict[str, NDArray[Any]]:
-        """The left-out pairs as flat arrays: ``class`` (index), ``origin``,
-        ``destination`` and ``flow``."""
+        """The left-out pairs as flat arrays: ``class_index`` (position), ``origin``,
+        ``destination`` (node positions) and ``flow``."""
         return self._raw.unrouted()
 
-    def table(self) -> Any:
+    def to_pandas(self) -> Any:
         """One row per left-out origin-destination pair as a pandas DataFrame.
 
-        Columns: ``class`` (when there are several), ``origin``, ``destination``, ``flow``.
+        Columns: ``class`` (when there are several), ``origin``, ``destination`` (node ids),
+        ``flow``.
         """
         u = self.arrays()
-        names = self._class_names
+        net = self._network
         columns: Dict[str, Any] = {
-            "origin": u["origin"],
-            "destination": u["destination"],
+            "origin": net.node_ids[u["origin"]],
+            "destination": net.node_ids[u["destination"]],
             "flow": u["flow"],
         }
-        if len(names) > 1:
-            columns = {"class": [names[k] for k in u["class"]], **columns}
+        if len(self._class_names) > 1:
+            columns = {"class": [self._class_names[k] for k in u["class_index"]], **columns}
         return _pandas().DataFrame(columns)
 
     def __len__(self) -> int:
         """The number of left-out origin-destination pairs."""
         return len(self.arrays()["flow"])
-
-    def __call__(self) -> Dict[str, NDArray[Any]]:
-        warnings.warn(
-            "result.unrouted() is deprecated, use result.unrouted.arrays()",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.arrays()
 
     def __repr__(self) -> str:
         return f"UnroutedDemand(pairs={len(self)}, flow={self.flow})"
@@ -351,20 +422,23 @@ class AssignResult:
         turns: Flows and times per turn.
         paths: The paths and their flows.
         unrouted: Demand left out by ``unreachable="skip"``.
+        unknown_zone_flow: Trips left out because a GMNS zone has no node in the network
+            (only with ``Demand.from_gmns(..., skip_unknown_zones=True)``), else 0.
         diagnostics: Sweep gaps, phase times and the objective.
     """
 
-    def __init__(self, raw: _RawResult) -> None:
+    def __init__(self, raw: _RawResult, network: Network, unknown_zone_flow: float = 0.0) -> None:
         self._raw = raw
         self.converged: bool = raw.converged
         self.iterations: int = raw.iterations
         self.relative_gap: float = raw.relative_gap
-        self.network: Network = raw.network
+        self.network: Network = network
         self.class_names: List[str] = list(raw.class_names)
-        self.links = LinkResults(raw, self.class_names)
-        self.turns = TurnResults(raw, self.class_names)
-        self.paths = PathResults(raw, self.class_names)
-        self.unrouted = UnroutedDemand(raw, self.class_names)
+        self.links = LinkResults(raw, self.class_names, network)
+        self.turns = TurnResults(raw, self.class_names, network)
+        self.paths = PathResults(raw, self.class_names, network)
+        self.unrouted = UnroutedDemand(raw, self.class_names, network)
+        self.unknown_zone_flow: float = float(unknown_zone_flow)
         objective = raw.objective
         self.diagnostics = Diagnostics(
             sweep_gaps=_fixed(raw.sweep_gaps),
@@ -385,14 +459,17 @@ class AssignResult:
         if len(names) > 1:
             width = max(len(n) for n in names)
             lines += [f"  {n:<{width}}  {trips:,.1f}" for n, trips in zip(names, assigned)]
-        if self.unrouted.total > 0:
+        if self.unrouted.flow > 0:
             lines.append(
-                f"{self.unrouted.total:,.1f} trips left out: no allowed path "
+                f"{self.unrouted.flow:,.1f} trips left out: no allowed path "
                 f"({len(self.unrouted)} origin-destination pairs)"
             )
+        if self.unknown_zone_flow > 0:
+            lines.append(f"{self.unknown_zone_flow:,.1f} trips left out: zone without a node")
         if len(self.links.voc) > 0:
             busiest = int(np.argmax(self.links.voc))
-            lines.append(f"busiest link: {busiest} (volume/capacity {self.links.voc[busiest]:.2f})")
+            link = self.network.link_ids[busiest]
+            lines.append(f"busiest link: {link} (volume/capacity {self.links.voc[busiest]:.2f})")
         return "\n".join(lines)
 
     def __repr__(self) -> str:
@@ -400,63 +477,3 @@ class AssignResult:
             f"AssignResult(converged={self.converged}, iterations={self.iterations}, "
             f"relative_gap={self.relative_gap:.3e}, classes={len(self.class_names)})"
         )
-
-
-# ------------------------------------------------------------ deprecated names
-#
-# The names before 0.2.0, kept for one release. Each maps to its replacement.
-
-
-def _deprecated(old: str, new: str, getter: Any) -> property:
-    def fget(self: AssignResult) -> Any:
-        warnings.warn(
-            f"AssignResult.{old} is deprecated, use {new}", DeprecationWarning, stacklevel=2
-        )
-        return getter(self)
-
-    return property(fget, doc=f"Deprecated: use ``{new}``.")
-
-
-def _deprecated_method(old: str, new: str, call: Any) -> Any:
-    def method(self: AssignResult, *args: Any) -> Any:
-        warnings.warn(
-            f"AssignResult.{old}() is deprecated, use {new}", DeprecationWarning, stacklevel=2
-        )
-        return call(self, *args)
-
-    method.__name__ = old
-    method.__doc__ = f"Deprecated: use ``{new}``."
-    return method
-
-
-_PROPERTIES = {
-    "link_volume": ("links.volume", lambda r: r.links.volume),
-    "turn_volume": ("turns.volume", lambda r: r.turns.volume),
-    "link_time": ("links.time", lambda r: r.links.time),
-    "turn_time": ("turns.time", lambda r: r.turns.time),
-    "link_flow": ("links.by_class[0]", lambda r: r.links.by_class[0]),
-    "turn_flow": ("turns.by_class[0]", lambda r: r.turns.by_class[0]),
-    "class_link_flow": ("links.by_class", lambda r: list(r.links.by_class)),
-    "class_turn_flow": ("turns.by_class", lambda r: list(r.turns.by_class)),
-    "link_preload": ("links.preload", lambda r: r.links.preload),
-    "turn_preload": ("turns.preload", lambda r: r.turns.preload),
-    "unrouted_flow": ("unrouted.flow", lambda r: r.unrouted.flow),
-    "sweep_gaps": ("diagnostics.sweep_gaps", lambda r: r.diagnostics.sweep_gaps),
-    "times": ("diagnostics.times", lambda r: r.diagnostics.times),
-    "objective": (
-        "diagnostics.objective",
-        lambda r: None if np.isnan(r.diagnostics.objective) else r.diagnostics.objective,
-    ),
-}
-_METHODS = {
-    "link_table": ("links.table()", lambda r: r.links.table()),
-    "turn_table": ("turns.table()", lambda r: r.turns.table()),
-    "path_table": ("paths.table()", lambda r, k=None: r.paths.table(k)),
-    "unrouted_table": ("unrouted.table()", lambda r: r.unrouted.table()),
-}
-
-for _old, (_new, _getter) in _PROPERTIES.items():
-    setattr(AssignResult, _old, _deprecated(_old, _new, _getter))
-for _old, (_new, _call) in _METHODS.items():
-    setattr(AssignResult, _old, _deprecated_method(_old, _new, _call))
-del _old, _new, _getter, _call
