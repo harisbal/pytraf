@@ -133,6 +133,8 @@ class Network:
         link_preload: Optional[NDArray[np.float64]] = None,
         turn_preload: Optional[NDArray[np.float64]] = None,
         unreachable: Union[Unreachable, str] = Unreachable.ERROR,
+        warm_start: Optional[AssignResult] = None,
+        link_map: Optional[NDArray[np.int64]] = None,
     ) -> AssignResult:
         """Finds the user equilibrium on this network by path-based gradient projection.
 
@@ -230,6 +232,7 @@ class _RawResult:
     sweep_gaps: NDArray[np.float64]
     times: Dict[str, float]
     objective: Optional[float]
+    warm_start: Optional[Tuple[int, float]]
     unrouted_flow: List[float]
     def paths(self, class_index: int = 0) -> Dict[str, NDArray[Any]]: ...
     def unrouted(self) -> Dict[str, NDArray[Any]]: ...
@@ -247,4 +250,6 @@ def assign(
     link_preload: Optional[NDArray[np.float64]] = ...,
     turn_preload: Optional[NDArray[np.float64]] = ...,
     unreachable: str = ...,
+    warm_start: Optional[_RawResult] = ...,
+    link_map: Optional[NDArray[np.int64]] = ...,
 ) -> _RawResult: ...

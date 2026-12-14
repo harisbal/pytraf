@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use crate::order::{OriginOrder, OriginSequencer};
 use crate::path_store::{OriginPaths, PathStore, Stretch};
+use crate::warm_start::{self, StartBlock, WarmStart, WarmStartSummary};
 use rayon::prelude::*;
 
 use crate::{AssignmentError, Network, NoDelay, OdDemand, SolverError, TurnSearch, TurnTable, Vdf};
@@ -131,6 +132,8 @@ pub struct MultiClassResult {
     /// Cheap per-sweep gap estimate, measured while sweeping (costs change during a sweep).
     pub sweep_gaps: Vec<f64>,
     pub times: PhaseTimes,
+    /// What was reused, when the solve started from an earlier result.
+    pub warm_start: Option<WarmStartSummary>,
 }
 
 #[derive(Debug)]
@@ -576,31 +579,30 @@ fn exact_gap<V: Vdf, T: Vdf>(
     ((current - shortest) / current).max(0.0)
 }
 
-/// The starting paths of one origin: every OD pair's whole demand on its zero-flow shortest
-/// path. Returns one block per class.
-fn initial_origin(
+/// Completes the starting paths of one origin (one block per class) by putting every OD
+/// pair's stranded demand on its cheapest path at the given costs.
+fn assign_stranded(
     network: &Network,
     table: &TurnTable,
-    classes: &[ClassSpec],
     class_costs: &[Vec<f64>],
     turn_cost: &[f64],
     origin: u32,
+    blocks: &mut [StartBlock],
     search: &mut TurnSearch,
-) -> Result<Vec<OriginPaths>, SolverError> {
+) -> Result<(), SolverError> {
     let (mut path, mut path_turns) = (Vec::new(), Vec::new());
-    let mut blocks = Vec::with_capacity(classes.len());
-    for (k, class) in classes.iter().enumerate() {
-        let mut block = OriginPaths::default();
-        let (destinations, quantities) = class.demand.from_origin(origin);
+    for (k, start) in blocks.iter_mut().enumerate() {
+        let block = &mut start.paths;
         let mut searched = false;
-        for (&dest, &q) in destinations.iter().zip(quantities) {
-            if dest == origin || q == 0.0 {
+        for (od, &stranded) in start.stranded.iter().enumerate() {
+            if stranded <= 0.0 {
                 continue;
             }
             if !searched {
                 search.run(network, table, &class_costs[k], turn_cost, origin);
                 searched = true;
             }
+            let dest = block.ods[od].dest;
             if !search.path_into(dest, &mut path) {
                 return Err(SolverError::ClassUnreachable {
                     class: k,
@@ -608,17 +610,17 @@ fn initial_origin(
                     destination: dest,
                 });
             }
-            assert!(
-                table.path_turns_into(&path, &mut path_turns),
-                "search paths follow table turns"
-            );
-            let od = block.add_od(dest, q);
-            let p = block.add_path(od, &path, &path_turns);
-            block.ods[od].paths[p].flow = q;
+            let p = block.find_path(od, &path).unwrap_or_else(|| {
+                assert!(
+                    table.path_turns_into(&path, &mut path_turns),
+                    "search paths follow table turns"
+                );
+                block.add_path(od, &path, &path_turns)
+            });
+            block.ods[od].paths[p].flow += stranded;
         }
-        blocks.push(block);
     }
-    Ok(blocks)
+    Ok(())
 }
 
 /// Marks "this OD pair's shortest path is not in its path set yet".
@@ -881,6 +883,45 @@ pub fn gradient_projection_multiclass<V: Vdf, T: Vdf>(
     classes: &[ClassSpec],
     options: GradientProjectionOptions,
 ) -> Result<MultiClassResult, SolverError> {
+    solve(network, turns, vdf, turn_vdf, classes, options, None)
+}
+
+/// Like [`gradient_projection_multiclass`], but starts from the paths of an earlier result.
+///
+/// The network, demand, costs and allowed links may all have changed since. Earlier paths that
+/// can no longer be driven are dropped and their flow starts on the cheapest path at the costs
+/// the other flows cause. The equilibrium and its accuracy do not depend on the start; after a small change
+/// it only takes fewer sweeps to get there.
+pub fn gradient_projection_multiclass_from<V: Vdf, T: Vdf>(
+    network: &Network,
+    turns: &TurnTable,
+    vdf: &V,
+    turn_vdf: &T,
+    classes: &[ClassSpec],
+    options: GradientProjectionOptions,
+    warm_start: &WarmStart,
+) -> Result<MultiClassResult, SolverError> {
+    warm_start::validate(warm_start, classes.len(), network.num_links())?;
+    solve(
+        network,
+        turns,
+        vdf,
+        turn_vdf,
+        classes,
+        options,
+        Some(warm_start),
+    )
+}
+
+fn solve<V: Vdf, T: Vdf>(
+    network: &Network,
+    turns: &TurnTable,
+    vdf: &V,
+    turn_vdf: &T,
+    classes: &[ClassSpec],
+    options: GradientProjectionOptions,
+    warm: Option<&WarmStart>,
+) -> Result<MultiClassResult, SolverError> {
     let (nl, nt, nn) = (network.num_links(), turns.num_turns(), network.num_nodes());
     if vdf.len() != nl {
         return Err(SolverError::WrongNumberOfLinks {
@@ -910,32 +951,7 @@ pub fn gradient_projection_multiclass<V: Vdf, T: Vdf>(
     let started = Instant::now();
     let mut times = PhaseTimes::default();
 
-    // Start with every OD pair's whole demand on its zero-flow shortest path.
     let mut stores: Vec<PathStore> = classes.iter().map(|_| PathStore::new(nn)).collect();
-    let mut origin_total = vec![0.0; nn];
-    let initial: Vec<Result<Vec<OriginPaths>, SolverError>> = (0..nn as u32)
-        .into_par_iter()
-        .map_init(
-            || TurnSearch::new(network),
-            |search, origin| {
-                initial_origin(
-                    network,
-                    turns,
-                    classes,
-                    &state.class_link_cost,
-                    &state.turns.cost,
-                    origin,
-                    search,
-                )
-            },
-        )
-        .collect();
-    for (origin, blocks) in initial.into_iter().enumerate() {
-        for (k, block) in blocks?.into_iter().enumerate() {
-            origin_total[origin] += block.ods.iter().map(|od| od.demand).sum::<f64>();
-            stores[k].origins[origin] = block;
-        }
-    }
     let mut class_flows: Vec<ClassFlows> = classes
         .iter()
         .map(|_| ClassFlows {
@@ -943,6 +959,80 @@ pub fn gradient_projection_multiclass<V: Vdf, T: Vdf>(
             turn: vec![0.0; nt],
         })
         .collect();
+
+    // The starting paths: what an earlier result offers, if there is one.
+    let mut blocks: Vec<Vec<StartBlock>> = (0..nn).map(|_| Vec::new()).collect();
+    for (k, class) in classes.iter().enumerate() {
+        let earlier = warm.and_then(|w| w.paths[k]);
+        let link_map = warm.and_then(|w| w.link_map);
+        let started = warm_start::start_blocks(network, turns, class, earlier, link_map);
+        for (origin, block) in blocks.iter_mut().zip(started) {
+            origin.push(block);
+        }
+    }
+    let summary = warm.map(|_| WarmStartSummary {
+        kept_paths: blocks
+            .iter()
+            .flatten()
+            .flat_map(|b| &b.paths.ods)
+            .map(|od| od.paths.len())
+            .sum(),
+        // An empty sum of floats is -0.0.
+        reassigned_flow: 0.0
+            + blocks
+                .iter()
+                .flatten()
+                .flat_map(|b| &b.stranded)
+                .sum::<f64>(),
+    });
+    if summary.is_some_and(|s| s.kept_paths > 0) {
+        // Price the network with the flows that are already on it.
+        let mut scratch = Vec::new();
+        for (k, class) in classes.iter().enumerate() {
+            let flows = &mut class_flows[k];
+            for origin in &blocks {
+                origin[k]
+                    .paths
+                    .add_flows(&mut scratch, &mut flows.link, &mut flows.turn);
+            }
+            for (volume, &flow) in state.links.flow.iter_mut().zip(&flows.link) {
+                *volume += class.pce * flow;
+            }
+            for (volume, &flow) in state.turns.flow.iter_mut().zip(&flows.turn) {
+                *volume += class.pce * flow;
+            }
+        }
+        state.refresh_all();
+    }
+    // Everything else goes on the cheapest path: all demand at zero-flow costs without a
+    // warm start, only the stranded part with one.
+    blocks
+        .par_iter_mut()
+        .enumerate()
+        .map_init(
+            || TurnSearch::new(network),
+            |search, (origin, blocks)| {
+                assign_stranded(
+                    network,
+                    turns,
+                    &state.class_link_cost,
+                    &state.turns.cost,
+                    origin as u32,
+                    blocks,
+                    search,
+                )
+            },
+        )
+        .collect::<Vec<_>>()
+        .into_iter()
+        .collect::<Result<(), SolverError>>()?;
+    let mut origin_total = vec![0.0; nn];
+    for (origin, blocks) in blocks.into_iter().enumerate() {
+        for (k, block) in blocks.into_iter().enumerate() {
+            origin_total[origin] += block.paths.ods.iter().map(|od| od.demand).sum::<f64>();
+            stores[k].origins[origin] = block.paths;
+        }
+    }
     recompute_flows(
         &stores,
         classes,
@@ -1004,6 +1094,7 @@ pub fn gradient_projection_multiclass<V: Vdf, T: Vdf>(
             converged: gap <= options.gap_tolerance,
             sweep_gaps,
             times,
+            warm_start: summary,
         }
     };
 

@@ -654,3 +654,70 @@ def test_old_centroid_and_intrazonal_names_still_work_but_warn():
     assert demand.unknown_zone_flow == 0.0
     with pytest.warns(DeprecationWarning, match="Demand.skipped_flow is deprecated"):
         assert demand.skipped_flow == demand.unknown_zone_flow
+
+
+# ------------------------------------------------------------ warm start
+
+
+def sioux_tables():
+    rows = [line.split() for line in (DATA / "SiouxFalls_net.tntp").read_text().splitlines()]
+    rows = [r for r in rows if len(r) >= 10 and r[0].isdigit()]
+    o, d, q = read_trip_table()
+    links = pd.DataFrame({"link_id": [f"{r[0]}-{r[1]}" for r in rows],
+                          "from_node": [int(r[0]) - 1 for r in rows], "to_node": [int(r[1]) - 1 for r in rows],
+                          "capacity": [float(r[2]) for r in rows], "free_flow_time": [float(r[4]) for r in rows]})
+    return links, pd.DataFrame({"origin": o, "destination": d, "flow": q})
+
+
+def test_warm_start_on_the_same_network(sioux):
+    net, demand = sioux
+    base = net.assign(demand, gap=1e-8)
+    assert base.diagnostics.warm_start is None
+    again = net.assign(demand, gap=1e-8, warm_start=base)
+    assert again.converged and again.iterations < base.iterations
+    info = again.diagnostics.warm_start
+    assert info.kept_paths == len(base.paths.arrays(0)["flow"]) and info.reassigned_flow == 0
+    np.testing.assert_allclose(again.links.flow, base.links.flow, atol=1.0)
+
+
+def test_warm_start_after_closing_links():
+    links, trips = sioux_tables()
+    net = pytraf.Network.from_tables(links)
+    base = net.assign(pytraf.Demand.from_table(net, trips), gap=1e-9)
+    fewer = links.drop(index=[15, 26]).reset_index(drop=True)
+    closed = pytraf.Network.from_tables(fewer)
+    demand = pytraf.Demand.from_table(closed, trips)
+    with pytest.raises(ValueError, match="pass link_map"):
+        closed.assign(demand, warm_start=base)
+    link_map = pd.Index(fewer["link_id"]).get_indexer(links["link_id"])
+    warm = closed.assign(demand, gap=1e-9, warm_start=base, link_map=link_map)
+    cold = closed.assign(demand, gap=1e-9)
+    assert warm.converged and warm.diagnostics.warm_start.reassigned_flow > 0
+    np.testing.assert_allclose(warm.links.flow, cold.links.flow, atol=1.0)
+
+
+def test_warm_start_matches_classes_by_name(sioux):
+    net, demand = sioux
+    cars = pytraf.TrafficClass(demand, name="cars")
+    trucks = pytraf.TrafficClass(demand, pce=0.1, name="trucks")
+    base = net.assign([cars, trucks], gap=1e-6)
+    swapped = net.assign([trucks, cars], gap=1e-6, warm_start=base)
+    assert swapped.diagnostics.warm_start.reassigned_flow == 0
+    only_new = pytraf.TrafficClass(demand, name="buses")
+    partly = net.assign([cars, only_new], gap=1e-4, warm_start=base)
+    assert partly.diagnostics.warm_start.reassigned_flow == pytest.approx(demand.total())
+    with pytest.raises(ValueError, match="no class in common"):
+        net.assign(only_new, warm_start=base)
+
+
+def test_warm_start_checks_its_link_map(sioux):
+    net, demand = sioux
+    base = net.assign(demand, gap=1e-3)
+    identity = np.arange(net.num_links)
+    with pytest.raises(ValueError, match="link_map needs warm_start"):
+        net.assign(demand, link_map=identity)
+    with pytest.raises(ValueError, match="expected one per link"):
+        net.assign(demand, warm_start=base, link_map=identity[:-1])
+    for bad in (-2, net.num_links):
+        with pytest.raises(ValueError, match="is not a link of this network"):
+            net.assign(demand, warm_start=base, link_map=np.where(identity == 3, bad, identity))

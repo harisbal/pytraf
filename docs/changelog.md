@@ -2,6 +2,11 @@
 
 PyTraf is still in development, so names can change between versions.
 
+## Unreleased
+
+- `warm_start` starts an assignment from an earlier result, also after links were closed, added or renumbered
+  (`link_map`). In Rust: `gradient_projection_multiclass_from`.
+
 ## 0.3.1
 
 - The source distribution includes the license file, so it can be uploaded to PyPI.

@@ -116,6 +116,8 @@ def assign(
     link_preload: Optional[NDArray[np.float64]] = None,
     turn_preload: Optional[NDArray[np.float64]] = None,
     unreachable: Union[Unreachable, str] = Unreachable.ERROR,
+    warm_start: Optional[AssignResult] = None,
+    link_map: Optional[NDArray[np.int64]] = None,
 ) -> AssignResult:
     """Finds the user equilibrium by path-based gradient projection.
 
@@ -142,12 +144,21 @@ def assign(
             `Unreachable` or its string value. `Unreachable.ERROR` raises and names the
             pairs; `Unreachable.SKIP` leaves those trips out, assigns the rest and
             reports them in `AssignResult.unrouted`.
+        warm_start: An earlier result to start from, instead of from scratch. Its paths
+            are reused where they can still be driven, scaled to the current demand, and
+            the trips of closed paths start on the cheapest path around the closure. The
+            solution still meets ``gap``; after a small change it usually takes fewer
+            sweeps. Classes are matched by name.
+        link_map: For a ``warm_start`` whose network had other links: the new id of every
+            link of the earlier network, or -1 if it was removed. Needed only when links
+            were added, removed or reordered.
 
     Returns:
         The flows, paths and convergence information.
 
     Raises:
-        ValueError: For malformed input, an unknown `order` or `unreachable`, or demand
+        ValueError: For malformed input, an unknown `order` or `unreachable`, a `warm_start`
+            that needs a `link_map` or shares no class with this assignment, or demand
             that cannot be routed while `unreachable` is `Unreachable.ERROR`.
     """
     raw = _pytraf.assign(
@@ -162,6 +173,8 @@ def assign(
         link_preload=link_preload,
         turn_preload=turn_preload,
         unreachable=str(Unreachable(unreachable)),
+        warm_start=None if warm_start is None else warm_start._raw,
+        link_map=None if link_map is None else np.ascontiguousarray(link_map, dtype=np.int64),
     )
     return AssignResult(raw)
 

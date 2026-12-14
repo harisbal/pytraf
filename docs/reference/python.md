@@ -30,6 +30,8 @@
 
 ::: pytraf.results.Diagnostics
 
+::: pytraf.results.WarmStartInfo
+
 ## Options
 
 ::: pytraf.Order
