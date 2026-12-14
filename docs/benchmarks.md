@@ -150,11 +150,32 @@ than `fixed`; on Sioux Falls, shuffling was almost twice as slow, though there t
 exactly when the gap check passes. `alternate` was clearly worst on the two larger networks. The
 default stays `fixed` until more networks are tested.
 
+## Warm starts
+
+Sweeps to reach the gap after a change, from scratch (cold) and from the equilibrium before the change (warm), on
+Chicago Sketch. Pairs that a closure disconnects are left out.
+
+| change | 1e-4 cold | 1e-4 warm | 1e-5 cold | 1e-5 warm | 1e-7 cold | 1e-7 warm |
+|---|---|---|---|---|---|---|
+| nothing | 11 | 1 | 15 | 1 | 42 | 1 |
+| demand +5% | 12 | 2 | 17 | 5 | 50 | 30 |
+| demand +30% | 15 | 8 | 27 | 19 | 101 | 94 |
+| 20 busiest links at half capacity | 12 | 8 | 22 | 21 | 58 | 103 |
+| one median link closed | 11 | 1 | 14 | 5 | 47 | 20 |
+| busiest link closed | 11 | 3 | 16 | 7 | 48 | 28 |
+| 5 busiest links closed | 13 | 7 | 16 | 15 | 44 | 30 |
+| 20 links closed across the network | 11 | 3 | 14 | 10 | 32 | 24 |
+
+Time follows the sweeps. A warm start saves most at moderate gaps and after local changes. After a large change
+at a tight gap it can be slower, as with the halved capacities at 1e-7. At a gap of 1e-9 the Beckmann objectives
+of cold and warm runs on Anaheim agree to 1e-11 (relative) in every case.
+
 ## Reproduce
 
 ```sh
 python data/tntp/fetch.py ChicagoRegional Philadelphia                    # large networks
 cargo run --release -p pytraf-io --example scale_benchmark -- ChicagoRegional 1e-4 80
+cargo run --release -p pytraf-io --example warm_start -- ChicagoSketch 1e-5
 cargo run --release -p pytraf-io --example order_benchmark -- SiouxFalls
 cargo run --release -p pytraf-io --example order_benchmark -- Anaheim 1e-4 1e-6
 cargo run --release -p pytraf-io --example order_benchmark -- ChicagoSketch

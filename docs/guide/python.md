@@ -190,7 +190,8 @@ units when there is no `config.csv`. `net.node_ids` and `net.link_ids` map back 
 
 ```python
 net.assign(classes, *, gap=1e-6, max_iter=200, order=Order.FIXED, seed=0, chunk_size=0, threads=None,
-           link_preload=None, turn_preload=None, unreachable=Unreachable.ERROR)
+           link_preload=None, turn_preload=None, unreachable=Unreachable.ERROR,
+           warm_start=None, link_map=None)
 ```
 
 Everything after `classes` is keyword-only, so a stray positional number cannot be mistaken for another
@@ -204,6 +205,7 @@ option. `pytraf.assign(net, classes, ...)` is the same call.
 | `chunk_size`, `threads` | parallelism; the defaults use all cores |
 | `link_preload`, `turn_preload` | fixed background volume in car units (see [background traffic](#background-traffic)) |
 | `unreachable` | an `Unreachable`: `ERROR` (default) or `SKIP`; see [below](#demand-that-cannot-be-routed) |
+| `warm_start`, `link_map` | start from an earlier result; see [below](#starting-from-an-earlier-result) |
 
 `order` and `unreachable` are string enums: `pytraf.Order.SHUFFLE` and `"shuffle"` are the same, and a misspelt
 value raises a `ValueError` that lists the valid ones.
@@ -229,3 +231,32 @@ result.unrouted.arrays()  # the same as numpy arrays
 ```
 
 Nothing else changes: link flows, paths and the gap cover only the routed demand.
+
+### Starting from an earlier result
+
+When you solve many variations of one problem, start each from a result you already have:
+
+```python
+base = net.assign(demand)
+more = net.assign(higher_demand, warm_start=base)
+```
+
+Demand, classes, tolls, allowed links, turn bans and capacities may all differ. Classes are matched by name, or by
+position if they have none. Paths that can no longer be driven are dropped, and their trips start on the cheapest
+path around the closure. If links were removed, added or reordered, say where each earlier link went. With
+pandas that is one line:
+
+```python
+import pandas as pd
+
+open_links = links_df[links_df["link_id"] != "bridge"]
+closed = pytraf.Network.from_tables(open_links)
+link_map = pd.Index(open_links["link_id"]).get_indexer(links_df["link_id"])   # -1 for removed links
+demand = pytraf.Demand.from_table(closed, trips_df)
+result = closed.assign(demand, warm_start=base, link_map=link_map, unreachable="skip")
+result.diagnostics.warm_start      # kept_paths and reassigned_flow
+```
+
+The result meets the same `gap` as without a warm start. It usually gets there in fewer sweeps after a small
+change, but [not always](../benchmarks.md#warm-starts). To compare scenarios link by link, use a tight gap such as
+`1e-6`: at a loose one, where a run started shows in the flows.

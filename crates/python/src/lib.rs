@@ -610,6 +610,7 @@ struct AssignResult {
     sweep_gaps: Vec<f64>,
     objective: Option<f64>,
     times: core::PhaseTimes,
+    warm_start: Option<core::WarmStartSummary>,
     /// Demand dropped by `unreachable="skip"`.
     unrouted: Vec<core::Unrouted>,
 }
@@ -701,6 +702,12 @@ impl AssignResult {
         out.set_item("sweep_rebuild", self.times.sweep_rebuild)?;
         out.set_item("gap_checks", self.times.gap_checks)?;
         Ok(out)
+    }
+
+    /// `(kept paths, reassigned trips)` of a warm start, or None.
+    #[getter]
+    fn warm_start(&self) -> Option<(usize, f64)> {
+        self.warm_start.map(|w| (w.kept_paths, w.reassigned_flow))
     }
 
     /// The fixed volume per link passed to `assign` as `link_preload`, or None.
@@ -865,7 +872,7 @@ fn extract_class(item: &Bound<'_, PyAny>) -> PyResult<Py<TrafficClass>> {
 
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
-#[pyo3(signature = (network, classes, *, gap=1e-6, max_iter=200, order="fixed", seed=0, chunk_size=0, threads=None, link_preload=None, turn_preload=None, unreachable="error"))]
+#[pyo3(signature = (network, classes, *, gap=1e-6, max_iter=200, order="fixed", seed=0, chunk_size=0, threads=None, link_preload=None, turn_preload=None, unreachable="error", warm_start=None, link_map=None))]
 fn assign(
     py: Python<'_>,
     network: Py<Network>,
@@ -879,6 +886,8 @@ fn assign(
     link_preload: Option<PyReadonlyArray1<'_, f64>>,
     turn_preload: Option<PyReadonlyArray1<'_, f64>>,
     unreachable: &str,
+    warm_start: Option<PyRef<'_, AssignResult>>,
+    link_map: Option<PyReadonlyArray1<'_, i64>>,
 ) -> PyResult<AssignResult> {
     let skip_unreachable = match unreachable {
         "error" => false,
@@ -928,6 +937,20 @@ fn assign(
     let link_preload = preload(link_preload, net.network.num_links(), "link_preload")?;
     let turn_preload = preload(turn_preload, net.turns.num_turns(), "turn_preload")?;
 
+    let link_map = match &warm_start {
+        Some(earlier) => warm_link_map(&earlier.network.bind(py).borrow(), net, link_map)?,
+        None if link_map.is_some() => return Err(msg("link_map needs warm_start")),
+        None => None,
+    };
+    let warm_paths = match &warm_start {
+        Some(earlier) => warm_paths(earlier, &class_names)?,
+        None => Vec::new(),
+    };
+    let warm = warm_start.is_some().then(|| core::WarmStart {
+        paths: &warm_paths,
+        link_map: link_map.as_deref(),
+    });
+
     let unrouted = if skip_unreachable {
         let find = || core::find_unrouted(&net.network, &net.turns, &base_specs);
         py.detach(|| match &pool {
@@ -971,6 +994,7 @@ fn assign(
             &net.turn_vdf,
             &specs,
             options,
+            warm.as_ref(),
         )?
     } else {
         // A missing preload is zero; adding zero leaves the delays unchanged.
@@ -989,6 +1013,7 @@ fn assign(
             &core::Preloaded::new(&net.turn_vdf, &turns),
             &specs,
             options,
+            warm.as_ref(),
         )?
     };
     drop(net_ref);
@@ -1008,8 +1033,71 @@ fn assign(
         sweep_gaps: solved.result.sweep_gaps,
         objective: (specs.len() == 1 && specs[0].pce == 1.0).then_some(solved.objective),
         times: solved.result.times,
+        warm_start: solved.result.warm_start,
         unrouted,
     })
+}
+
+/// The paths each class starts from: those of the earlier class with the same name.
+fn warm_paths<'a>(
+    earlier: &'a AssignResult,
+    class_names: &[String],
+) -> PyResult<Vec<Option<&'a core::PathStore>>> {
+    let paths: Vec<Option<&core::PathStore>> = class_names
+        .iter()
+        .map(|name| {
+            let k = earlier.class_names.iter().position(|n| n == name)?;
+            Some(&earlier.classes[k].paths)
+        })
+        .collect();
+    if paths.iter().all(Option::is_none) {
+        return Err(msg(format!(
+            "warm_start has no class in common with this assignment: its classes are {:?}, these are {class_names:?}",
+            earlier.class_names
+        )));
+    }
+    Ok(paths)
+}
+
+/// Checks `link_map` (-1 marks a removed link) and converts it for the core. Without one, both
+/// networks must have the same links, because ids would otherwise silently mean other roads.
+fn warm_link_map(
+    earlier: &Network,
+    current: &Network,
+    link_map: Option<PyReadonlyArray1<'_, i64>>,
+) -> PyResult<Option<Vec<u32>>> {
+    let (old, new) = (earlier.network.num_links(), current.network.num_links());
+    let Some(map) = link_map else {
+        let ends = |n: &core::Network, l: u32| (n.from_node(l), n.to_node(l));
+        let same = old == new
+            && (0..new as u32).all(|l| ends(&earlier.network, l) == ends(&current.network, l));
+        return if same {
+            Ok(None)
+        } else {
+            Err(msg(
+                "warm_start is for a network with different links: pass link_map, the new id of \
+                 every link of the earlier network (-1 if removed)",
+            ))
+        };
+    };
+    let map = map.as_array();
+    if map.len() != old {
+        return Err(msg(format!(
+            "link_map has {} entries, expected one per link of the earlier network ({old})",
+            map.len()
+        )));
+    }
+    map.iter()
+        .map(|&l| match l {
+            -1 => Ok(core::REMOVED_LINK),
+            l if l >= 0 && (l as usize) < new => Ok(l as u32),
+            l => Err(msg(format!(
+                "link_map: {l} is not a link of this network (0 to {}) or -1",
+                new as i64 - 1
+            ))),
+        })
+        .collect::<PyResult<_>>()
+        .map(Some)
 }
 
 /// A preload argument as a vector of `expected` non-negative volumes.
@@ -1091,16 +1179,16 @@ fn solve<V: core::Vdf + Sync, T: core::Vdf + Sync>(
     turn_vdf: &T,
     specs: &[core::ClassSpec<'_>],
     options: core::GradientProjectionOptions,
+    warm: Option<&core::WarmStart<'_>>,
 ) -> PyResult<Solved> {
-    let run = || {
-        core::gradient_projection_multiclass(
-            &net.network,
-            &net.turns,
-            link_vdf,
-            turn_vdf,
-            specs,
-            options,
-        )
+    let (network, turns) = (&net.network, &net.turns);
+    let run = || match warm {
+        Some(warm) => core::gradient_projection_multiclass_from(
+            network, turns, link_vdf, turn_vdf, specs, options, warm,
+        ),
+        None => {
+            core::gradient_projection_multiclass(network, turns, link_vdf, turn_vdf, specs, options)
+        }
     };
     let result = py
         .detach(|| match pool {

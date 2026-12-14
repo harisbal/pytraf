@@ -69,5 +69,18 @@ let result = gradient_projection_multiclass(
     &network, &turns, &vdf, &turn_vdf, &[cars, trucks], options)?;
 ```
 
+## Starting from an earlier result
+
+```rust
+let warm = WarmStart {
+    paths: &[Some(&earlier.classes[0].paths), None],   // one entry per class
+    link_map: None,                                    // or the new id of every earlier link
+};
+let result = gradient_projection_multiclass_from(
+    &network, &turns, &vdf, &turn_vdf, &[cars, trucks], options, &warm)?;
+```
+
+Mark removed links with `REMOVED_LINK`. See [decision 0014](../design/decisions/0014-warm-starts.md).
+
 Rust API documentation is generated with `cargo doc --workspace --no-deps --open`; see the
 [Rust reference](../reference/rust.md).

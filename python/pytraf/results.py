@@ -26,6 +26,7 @@ __all__ = [
     "PathResults",
     "TurnResults",
     "UnroutedDemand",
+    "WarmStartInfo",
 ]
 
 
@@ -312,6 +313,16 @@ class UnroutedDemand:
 
 
 @dataclass(frozen=True)
+class WarmStartInfo:
+    """What a warm start could reuse of the earlier result."""
+
+    kept_paths: int
+    """Paths taken over, over all classes."""
+    reassigned_flow: float
+    """Trips without a usable earlier path, because it was closed or the pair is new."""
+
+
+@dataclass(frozen=True)
 class Diagnostics:
     """How the solver got to the result."""
 
@@ -323,6 +334,8 @@ class Diagnostics:
     objective: float
     """The Beckmann objective at the solution, or NaN when it is not defined: it needs
     a single class with PCE 1."""
+    warm_start: Optional[WarmStartInfo] = None
+    """What was reused of the ``warm_start`` result; None without one."""
 
 
 class AssignResult:
@@ -357,6 +370,7 @@ class AssignResult:
             sweep_gaps=_fixed(raw.sweep_gaps),
             times=dict(raw.times),
             objective=float("nan") if objective is None else objective,
+            warm_start=None if raw.warm_start is None else WarmStartInfo(*raw.warm_start),
         )
 
     def summary(self) -> str:

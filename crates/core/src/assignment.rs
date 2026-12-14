@@ -38,6 +38,10 @@ pub enum SolverError {
         class: usize,
         reason: &'static str,
     },
+    /// The warm start does not fit the assignment.
+    InvalidWarmStart {
+        reason: &'static str,
+    },
     /// A class has demand between two nodes its allowed links cannot connect.
     ClassUnreachable {
         class: usize,

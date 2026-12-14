@@ -36,6 +36,6 @@ The planned first consumer of the engine is an optimiser that chooses the direct
 - Simulated annealing fits the discrete problem directly but is costly: every evaluation is an assignment.
   With very few decision links, a surrogate model fitted to a small design of experiments, or near-exhaustive
   search, is attractive.
-- The engine should support warm starts (reuse the previous equilibrium after a small change) and a loose
-  gap for inner evaluations. Keeping both directions as links and switching them on and off with
+- Inner evaluations can use [warm starts](decisions/0014-warm-starts.md) (reuse the previous equilibrium after a
+  small change) and a loose gap. Keeping both directions as links and switching them on and off with
   a mask avoids rebuilding the graph.

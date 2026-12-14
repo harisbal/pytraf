@@ -9,6 +9,9 @@
 
 const NONE: u32 = u32::MAX;
 
+/// The turn of a path's first link, which has none.
+pub(crate) const NO_TURN: u32 = NONE;
+
 /// One step of the tree. Steps are only ever added after their parent, so a step's id is
 /// always larger than its parent's.
 #[derive(Debug, Clone, Copy)]
@@ -347,6 +350,51 @@ impl OriginPaths {
         paths.len() - 1
     }
 
+    /// Adds a path that ends at step `leaf`, which the tree already has.
+    pub(crate) fn add_path_at(&mut self, od: usize, leaf: u32, flow: f64) {
+        self.ods[od].paths.push(PathRef { leaf, flow });
+    }
+
+    /// The first links of all paths.
+    pub(crate) fn first_links(&self) -> impl Iterator<Item = u32> {
+        let steps = &self.tree.steps;
+        let mut child = steps[0].first_child;
+        std::iter::from_fn(move || {
+            let step = steps.get(child as usize)?; // `NONE` is out of range
+            child = step.next_sibling;
+            Some(step.link)
+        })
+    }
+
+    /// The link that step `leaf` arrives on.
+    pub(crate) fn last_link(&self, leaf: u32) -> u32 {
+        self.tree.steps[leaf as usize].link
+    }
+
+    /// Copies the steps of `other` into this tree and returns where each one went. `place`
+    /// gets the link a step comes from (already translated; `None` at the origin) and the
+    /// step's own link, and returns the link and turn to store, or `None` to leave out the step
+    /// and everything behind it.
+    pub(crate) fn copy_steps(
+        &mut self,
+        other: &OriginPaths,
+        place: impl Fn(Option<u32>, u32) -> Option<(u32, u32)>,
+    ) -> Vec<Option<u32>> {
+        let mut new_step: Vec<Option<u32>> = Vec::with_capacity(other.tree.steps.len());
+        new_step.push(Some(0));
+        // Parents come before their children, so one pass is enough.
+        for step in &other.tree.steps[1..] {
+            let placed = new_step[step.parent as usize].and_then(|parent| {
+                let previous = (parent != 0).then(|| self.last_link(parent));
+                let (link, turn) = place(previous, step.link)?;
+                let existing = self.tree.child(parent, link);
+                Some(existing.unwrap_or_else(|| self.tree.push_step(parent, link, turn)))
+            });
+            new_step.push(placed);
+        }
+        new_step
+    }
+
     /// Drops the paths of OD `od` that carry no flow. Their steps stay in the tree until the
     /// next compaction, because other paths may share them.
     pub(crate) fn remove_empty_paths(&mut self, od: usize) {
@@ -364,7 +412,7 @@ impl OriginPaths {
 
     /// Keeps exactly the steps on the way to some path, renumbering them in their old order,
     /// which keeps every parent before its children.
-    fn compact(&mut self) {
+    pub(crate) fn compact(&mut self) {
         let old = &self.tree.steps;
         let mut keep = vec![false; old.len()];
         keep[0] = true;
