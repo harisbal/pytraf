@@ -13,7 +13,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from numbers import Real
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Union
 
 import numpy as np
 
@@ -24,7 +24,7 @@ class _Banned:
     """The type of `BANNED`; there is only one instance."""
 
     __slots__ = ()
-    _instance: Optional[_Banned] = None
+    _instance: _Banned | None = None
 
     def __new__(cls) -> _Banned:
         if cls._instance is None:
@@ -78,11 +78,15 @@ class Delay:
     capacity: float
     b: float = 0.15
     power: float = 4.0
-    penalty: Optional[float] = None
+    penalty: float | None = None
 
     def __post_init__(self) -> None:
-        for name, low, strict in (("free_flow", 0.0, False), ("capacity", 0.0, True),
-                                  ("b", 0.0, False), ("power", 1.0, False)):
+        for name, low, strict in (
+            ("free_flow", 0.0, False),
+            ("capacity", 0.0, True),
+            ("b", 0.0, False),
+            ("power", 1.0, False),
+        ):
             value = _number(getattr(self, name), f"Delay.{name}")
             if value < low or (strict and value == low):
                 bound = f"above {low:g}" if strict else f"at least {low:g}"
@@ -115,12 +119,20 @@ def is_pair_dict(turns: Mapping) -> bool:
     )
 
 
-def columns_from_pairs(turns: Mapping) -> Dict[str, List[Any]]:
+def columns_from_pairs(turns: Mapping) -> dict[str, list[Any]]:
     """The turns table (a dict of columns) that a ``{(from_link, to_link): rule}`` dict means."""
-    columns: Dict[str, List[Any]] = {
+    columns: dict[str, list[Any]] = {
         name: []
-        for name in ("from_link", "to_link", "banned", "penalty", "delay_free_flow",
-                     "delay_capacity", "delay_b", "delay_power")
+        for name in (
+            "from_link",
+            "to_link",
+            "banned",
+            "penalty",
+            "delay_free_flow",
+            "delay_capacity",
+            "delay_b",
+            "delay_power",
+        )
     }
     nan = float("nan")
     for key, rule in turns.items():
@@ -135,8 +147,7 @@ def columns_from_pairs(turns: Mapping) -> Dict[str, List[Any]]:
             delay = (float(rule.free_flow), float(rule.capacity), float(rule.b), float(rule.power))
         elif isinstance(rule, (bool, np.bool_)) or not isinstance(rule, (Real, np.number)):
             raise ValueError(
-                f"{where}: use pytraf.BANNED, a number of minutes or a pytraf.Delay, "
-                f"not {rule!r}"
+                f"{where}: use pytraf.BANNED, a number of minutes or a pytraf.Delay, not {rule!r}"
             )
         else:
             penalty = _number(rule, where)

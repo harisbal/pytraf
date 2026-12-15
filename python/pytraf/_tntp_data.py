@@ -13,7 +13,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Optional
 
 COMMIT = "d1639b4ef218c17928ba573e806ddf8ba5e7ae6d"
 BASE = "https://raw.githubusercontent.com/bstabler/TransportationNetworks"
@@ -22,26 +22,93 @@ ENV_VAR = "PYTRAF_DATA"
 
 # name -> upstream folder and the files of each kind: net and trips always; flow (published
 # link flows) and node (coordinates) when upstream has them.
-NETWORKS: Dict[str, Dict[str, str]] = {
-    "Anaheim": {"folder": "Anaheim", "net": "Anaheim_net.tntp", "trips": "Anaheim_trips.tntp", "flow": "Anaheim_flow.tntp"},
+NETWORKS: dict[str, dict[str, str]] = {
+    "Anaheim": {
+        "folder": "Anaheim",
+        "net": "Anaheim_net.tntp",
+        "trips": "Anaheim_trips.tntp",
+        "flow": "Anaheim_flow.tntp",
+    },
     "Austin": {"folder": "Austin", "net": "Austin_net.tntp", "trips": "Austin_trips_am.tntp"},
-    "BerlinCenter": {"folder": "Berlin-Center", "net": "berlin-center_net.tntp", "trips": "berlin-center_trips.tntp", "node": "berlin-center_node.tntp"},
-    "BerlinFriedrichshain": {"folder": "Berlin-Friedrichshain", "net": "friedrichshain-center_net.tntp", "trips": "friedrichshain-center_trips.tntp", "node": "friedrichshain-center_node.tntp"},
-    "BerlinMitteCenter": {"folder": "Berlin-Mitte-Center", "net": "berlin-mitte-center_net.tntp", "trips": "berlin-mitte-center_trips.tntp", "node": "berlin-mitte-center_node.tntp"},
-    "BerlinMittePrenzlauerbergFriedrichshainCenter": {"folder": "Berlin-Mitte-Prenzlauerberg-Friedrichshain-Center", "net": "berlin-mitte-prenzlauerberg-friedrichshain-center_net.tntp", "trips": "berlin-mitte-prenzlauerberg-friedrichshain-center_trips.tntp", "node": "berlin-mitte-prenzlauerberg-friedrichshain-center_node.tntp"},
-    "BerlinPrenzlauerbergCenter": {"folder": "Berlin-Prenzlauerberg-Center", "net": "berlin-prenzlauerberg-center_net.tntp", "trips": "berlin-prenzlauerberg-center_trips.tntp", "node": "berlin-prenzlauerberg-center_node.tntp"},
-    "BerlinTiergarten": {"folder": "Berlin-Tiergarten", "net": "berlin-tiergarten_net.tntp", "trips": "berlin-tiergarten_trips.tntp", "node": "berlin-tiergarten_node.tntp"},
-    "Birmingham": {"folder": "Birmingham-England", "net": "Birmingham_Net.tntp", "trips": "Birmingham_Trips.tntp", "node": "Birmingham_Nodes.tntp"},
+    "BerlinCenter": {
+        "folder": "Berlin-Center",
+        "net": "berlin-center_net.tntp",
+        "trips": "berlin-center_trips.tntp",
+        "node": "berlin-center_node.tntp",
+    },
+    "BerlinFriedrichshain": {
+        "folder": "Berlin-Friedrichshain",
+        "net": "friedrichshain-center_net.tntp",
+        "trips": "friedrichshain-center_trips.tntp",
+        "node": "friedrichshain-center_node.tntp",
+    },
+    "BerlinMitteCenter": {
+        "folder": "Berlin-Mitte-Center",
+        "net": "berlin-mitte-center_net.tntp",
+        "trips": "berlin-mitte-center_trips.tntp",
+        "node": "berlin-mitte-center_node.tntp",
+    },
+    "BerlinMittePrenzlauerbergFriedrichshainCenter": {
+        "folder": "Berlin-Mitte-Prenzlauerberg-Friedrichshain-Center",
+        "net": "berlin-mitte-prenzlauerberg-friedrichshain-center_net.tntp",
+        "trips": "berlin-mitte-prenzlauerberg-friedrichshain-center_trips.tntp",
+        "node": "berlin-mitte-prenzlauerberg-friedrichshain-center_node.tntp",
+    },
+    "BerlinPrenzlauerbergCenter": {
+        "folder": "Berlin-Prenzlauerberg-Center",
+        "net": "berlin-prenzlauerberg-center_net.tntp",
+        "trips": "berlin-prenzlauerberg-center_trips.tntp",
+        "node": "berlin-prenzlauerberg-center_node.tntp",
+    },
+    "BerlinTiergarten": {
+        "folder": "Berlin-Tiergarten",
+        "net": "berlin-tiergarten_net.tntp",
+        "trips": "berlin-tiergarten_trips.tntp",
+        "node": "berlin-tiergarten_node.tntp",
+    },
+    "Birmingham": {
+        "folder": "Birmingham-England",
+        "net": "Birmingham_Net.tntp",
+        "trips": "Birmingham_Trips.tntp",
+        "node": "Birmingham_Nodes.tntp",
+    },
     "Braess": {"folder": "Braess-Example", "net": "Braess_net.tntp", "trips": "Braess_trips.tntp"},
-    "ChicagoRegional": {"folder": "chicago-regional", "net": "ChicagoRegional_net.tntp", "trips": "ChicagoRegional_trips.tntp", "flow": "ChicagoRegional_flow.tntp", "node": "ChicagoRegional_node.tntp"},
-    "ChicagoSketch": {"folder": "Chicago-Sketch", "net": "ChicagoSketch_net.tntp", "trips": "ChicagoSketch_trips.tntp", "flow": "ChicagoSketch_flow.tntp", "node": "ChicagoSketch_node.tntp"},
-    "EasternMassachusetts": {"folder": "Eastern-Massachusetts", "net": "EMA_net.tntp", "trips": "EMA_trips.tntp"},
-    "Philadelphia": {"folder": "Philadelphia", "net": "Philadelphia_net.tntp", "trips": "Philadelphia_trips.tntp", "node": "Philadelphia_node.tntp"},
-    "SiouxFalls": {"folder": "SiouxFalls", "net": "SiouxFalls_net.tntp", "trips": "SiouxFalls_trips.tntp", "flow": "SiouxFalls_flow.tntp", "node": "SiouxFalls_node.tntp"},
+    "ChicagoRegional": {
+        "folder": "chicago-regional",
+        "net": "ChicagoRegional_net.tntp",
+        "trips": "ChicagoRegional_trips.tntp",
+        "flow": "ChicagoRegional_flow.tntp",
+        "node": "ChicagoRegional_node.tntp",
+    },
+    "ChicagoSketch": {
+        "folder": "Chicago-Sketch",
+        "net": "ChicagoSketch_net.tntp",
+        "trips": "ChicagoSketch_trips.tntp",
+        "flow": "ChicagoSketch_flow.tntp",
+        "node": "ChicagoSketch_node.tntp",
+    },
+    "EasternMassachusetts": {
+        "folder": "Eastern-Massachusetts",
+        "net": "EMA_net.tntp",
+        "trips": "EMA_trips.tntp",
+    },
+    "Philadelphia": {
+        "folder": "Philadelphia",
+        "net": "Philadelphia_net.tntp",
+        "trips": "Philadelphia_trips.tntp",
+        "node": "Philadelphia_node.tntp",
+    },
+    "SiouxFalls": {
+        "folder": "SiouxFalls",
+        "net": "SiouxFalls_net.tntp",
+        "trips": "SiouxFalls_trips.tntp",
+        "flow": "SiouxFalls_flow.tntp",
+        "node": "SiouxFalls_node.tntp",
+    },
 }
 
 # "folder/file" -> SHA-256 of the file at COMMIT.
-SHA256: Dict[str, str] = {
+SHA256: dict[str, str] = {
     "Anaheim/Anaheim_flow.tntp": "eecd21c2a908b6a1c6729045ea260e96df1de026f05281d341fc281f2552cebe",
     "Anaheim/Anaheim_net.tntp": "99933b415e9500b13907829c37a43cfa9141714fad5af279081e28e5f9356f9a",
     "Anaheim/Anaheim_trips.tntp": "906893854cd0db4479c0b5f07678ce5616fa8e42e2b997f918c378309c66a94e",
@@ -90,7 +157,7 @@ SHA256: Dict[str, str] = {
 }
 
 
-def names() -> List[str]:
+def names() -> list[str]:
     """The names `fetch` accepts."""
     return list(NETWORKS)
 
@@ -131,7 +198,10 @@ def _download(url: str, target: Path, expected: str, timeout: float) -> None:
     try:
         digest = hashlib.sha256()
         try:
-            with os.fdopen(fd, "wb") as out, urllib.request.urlopen(request, timeout=timeout) as response:
+            with (
+                os.fdopen(fd, "wb") as out,
+                urllib.request.urlopen(request, timeout=timeout) as response,
+            ):
                 for chunk in iter(lambda: response.read(1 << 20), b""):
                     digest.update(chunk)
                     out.write(chunk)

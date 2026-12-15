@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any, Optional, Tuple
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -102,7 +102,7 @@ def _is_str(values: NDArray[Any]) -> NDArray[np.bool_]:
 
 def _parts(
     ids: NDArray[Any],
-) -> Tuple[NDArray[np.int64], Optional[NDArray[np.intp]], NDArray[Any], Optional[NDArray[np.intp]]]:
+) -> tuple[NDArray[np.int64], NDArray[np.intp] | None, NDArray[Any], NDArray[np.intp] | None]:
     """Splits an id array into ``(ints, int rows, strings, string rows)``. A rows entry of
     ``None`` means all rows, in order."""
     empty_int = np.empty(0, dtype=np.int64)
@@ -116,7 +116,7 @@ def _parts(
     return ids[int_rows].astype(np.int64), int_rows, ids[str_rows].astype(str), str_rows
 
 
-def factorize(ids: NDArray[Any]) -> Tuple[NDArray[Any], NDArray[np.int64]]:
+def factorize(ids: NDArray[Any]) -> tuple[NDArray[Any], NDArray[np.int64]]:
     """The distinct ids (integers first, each kind sorted) and, per row, the index of its id."""
     ints, int_rows, strs, str_rows = _parts(ids)
     if int_rows is None:
@@ -139,7 +139,7 @@ def factorize(ids: NDArray[Any]) -> Tuple[NDArray[Any], NDArray[np.int64]]:
 class _Sorted:
     """Known ids of one kind, sorted, with the position each had."""
 
-    def __init__(self, values: NDArray[Any], rows: Optional[NDArray[np.intp]]) -> None:
+    def __init__(self, values: NDArray[Any], rows: NDArray[np.intp] | None) -> None:
         order = np.argsort(values, kind="stable")
         self.values = values[order]
         self.positions = order if rows is None else rows[order]
@@ -210,7 +210,10 @@ class Lookup:
             if isinstance(value, str):
                 stripped = value.strip()
                 # ASCII digits only, and a size an int64 id can have.
-                if re.fullmatch(r"-?[0-9]{1,18}", stripped) and self.find(np.array([int(stripped)]))[0] >= 0:
+                if (
+                    re.fullmatch(r"-?[0-9]{1,18}", stripped)
+                    and self.find(np.array([int(stripped)]))[0] >= 0
+                ):
                     hints.append(f"{value!r} is a string, but {int(stripped)} is a {noun} id")
             elif isinstance(value, int) and self.find(np.array([str(value)]))[0] >= 0:
                 hints.append(f"{value!r} is an integer, but {str(value)!r} is a {noun} id")

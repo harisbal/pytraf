@@ -51,10 +51,18 @@ def main():
     common.TNTP = Path(spec["tntp"])
     n = common.read_net(name)
     nl = len(n["from"])
-    links = pd.DataFrame({
-        "link_id": np.arange(1, nl + 1), "a_node": n["from"], "b_node": n["to"], "direction": 1,
-        "free_flow_time": n["fft"], "capacity": n["capacity"], "b": n["b"], "power": n["power"],
-    })
+    links = pd.DataFrame(
+        {
+            "link_id": np.arange(1, nl + 1),
+            "a_node": n["from"],
+            "b_node": n["to"],
+            "direction": 1,
+            "free_flow_time": n["fft"],
+            "capacity": n["capacity"],
+            "b": n["b"],
+            "power": n["power"],
+        }
+    )
     demand = read_trips(common.TNTP / name / f"{name}_trips.tntp", n["zones"])
     centroids = np.arange(1, n["zones"] + 1)
 
@@ -88,15 +96,21 @@ def main():
     flows = assignment.results()
     column = next(c for c in range(flows.shape[1]) if "_ab" in str(flows.columns[c]))
     volume = np.asarray(flows.iloc[:, column])
-    print(json.dumps({
-        "seconds": seconds,
-        "sweeps": int(getattr(assignment.assignment, "iter", -1)),  # iterations, not sweeps
-        "gap": float(assignment.assignment.rgap),
-        "converged": bool(assignment.assignment.rgap <= gap),
-        "objective": common.beckmann(volume[:nl], n["capacity"], n["fft"], n["b"], n["power"]),
-        "peak_rss_mb": common.peak_rss_mb(),
-        "version": __import__("aequilibrae").__version__,
-    }))
+    print(
+        json.dumps(
+            {
+                "seconds": seconds,
+                "sweeps": int(getattr(assignment.assignment, "iter", -1)),  # iterations, not sweeps
+                "gap": float(assignment.assignment.rgap),
+                "converged": bool(assignment.assignment.rgap <= gap),
+                "objective": common.beckmann(
+                    volume[:nl], n["capacity"], n["fft"], n["b"], n["power"]
+                ),
+                "peak_rss_mb": common.peak_rss_mb(),
+                "version": __import__("aequilibrae").__version__,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":
