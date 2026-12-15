@@ -61,3 +61,4 @@ ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["pytraf"]
+known-local-folder = ["_helpers"]
