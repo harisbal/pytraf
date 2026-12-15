@@ -47,3 +47,17 @@ include = [{ path = "LICENSE", format = "sdist" }]
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+# Markdown is left alone: the examples in the docs align their comments by hand.
+extend-exclude = ["docs/assets", "*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+# The formatter keeps code within the limit; longer strings, comments and data rows are fine.
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pytraf"]

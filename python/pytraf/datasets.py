@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -26,10 +26,10 @@ class TntpData:
     """The network. Node ids are the numbers in the file minus 1, link ids the row numbers."""
     demand: Demand
     """The trips, with the same node ids."""
-    flows: Optional[NDArray[np.float64]]
+    flows: NDArray[np.float64] | None
     """The published link flows, in the order of ``network.link_ids``, or ``None`` if the
     repository has none for this network."""
-    nodes: Optional[Dict[str, NDArray[Any]]]
+    nodes: dict[str, NDArray[Any]] | None
     """Node coordinates as a dict of arrays ``node_id``, ``x`` and ``y`` (``node_id`` is
     0-based, as in the network), or ``None`` if the repository has none. The units are the
     repository's: see its README for the network."""
@@ -46,11 +46,11 @@ class TntpData:
 
 
 def fetch_tntp(
-    name: Optional[str] = None,
+    name: str | None = None,
     *,
-    folder: Union[str, os.PathLike, None] = None,
+    folder: str | os.PathLike | None = None,
     timeout: float = 30.0,
-) -> Union[TntpData, List[str]]:
+) -> TntpData | list[str]:
     """Downloads a test network and loads it; without a name, lists the names.
 
     The networks come from the repository
@@ -102,7 +102,7 @@ def fetch_tntp(
     return TntpData(name, network, demand, flows, nodes, path)
 
 
-def _rows(path: Path, columns: int) -> List[List[str]]:
+def _rows(path: Path, columns: int) -> list[list[str]]:
     """The data rows of a TNTP table: lines whose first field is a number."""
     rows = []
     for line in path.read_text().splitlines():
@@ -119,11 +119,19 @@ def _read_flows(path: Path, network: Network) -> NDArray[np.float64]:
     from_node, to_node = network.link_nodes()
     key = from_node * network.num_nodes + to_node
     if len(np.unique(key)) != len(key):
-        raise ValueError(f"{path.name}: the network has parallel links, so rows cannot be matched by nodes")
+        raise ValueError(
+            f"{path.name}: the network has parallel links, so rows cannot be matched by nodes"
+        )
     order = np.argsort(key)
-    wanted = np.array([(int(r[0]) - 1) * network.num_nodes + int(r[1]) - 1 for r in rows], dtype=np.int64)
+    wanted = np.array(
+        [(int(r[0]) - 1) * network.num_nodes + int(r[1]) - 1 for r in rows], dtype=np.int64
+    )
     at = np.minimum(np.searchsorted(key[order], wanted), len(key) - 1)
-    if len(rows) != network.num_links or (key[order][at] != wanted).any() or len(np.unique(at)) != len(at):
+    if (
+        len(rows) != network.num_links
+        or (key[order][at] != wanted).any()
+        or len(np.unique(at)) != len(at)
+    ):
         raise ValueError(f"{path.name}: the rows do not match the links of the network")
     flows = np.empty(network.num_links)
     flows[order[at]] = [float(r[2]) for r in rows]
@@ -131,7 +139,7 @@ def _read_flows(path: Path, network: Network) -> NDArray[np.float64]:
     return flows
 
 
-def _read_nodes(path: Path) -> Dict[str, NDArray[Any]]:
+def _read_nodes(path: Path) -> dict[str, NDArray[Any]]:
     rows = _rows(path, 3)
     ids = np.array([int(r[0]) - 1 for r in rows], dtype=np.int64)
     x = np.array([float(r[1]) for r in rows])

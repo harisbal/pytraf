@@ -74,8 +74,12 @@ The [architecture](design/architecture.md) page shows how the parts fit together
 cargo fmt --check
 cargo clippy --workspace --all-targets
 cargo test --workspace
+ruff check . && ruff format --check .
 maturin develop --release && pytest
 ```
+
+CI uses ruff 0.17.7 (`uv pip install ruff==0.17.7`); `ruff format .` fixes the formatting, and the
+settings are in `pyproject.toml`.
 
 If Cargo cannot find a Python interpreter, point it at yours: `export PYO3_PYTHON="$PWD/.venv/bin/python"`.
 

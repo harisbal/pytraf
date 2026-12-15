@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+
 import pytraf
 
 DATA = Path(__file__).resolve().parents[2] / "data" / "tntp" / "SiouxFalls"
@@ -63,14 +64,34 @@ def test_tables_and_dataframes_build_the_same_model(sioux):
     net, _ = sioux
     from_node, to_node = net.link_nodes()
     raw = pd.read_csv(
-        DATA / "SiouxFalls_net.tntp", sep=r"\s+", skiprows=8, comment="~",
-        names=["init", "term", "capacity", "length", "fftt", "b", "power", "speed", "toll", "type", "end"],
+        DATA / "SiouxFalls_net.tntp",
+        sep=r"\s+",
+        skiprows=8,
+        comment="~",
+        names=[
+            "init",
+            "term",
+            "capacity",
+            "length",
+            "fftt",
+            "b",
+            "power",
+            "speed",
+            "toll",
+            "type",
+            "end",
+        ],
     )
-    links = pd.DataFrame({
-        "from_node": raw["init"] - 1, "to_node": raw["term"] - 1,
-        "free_flow_time": raw["fftt"], "capacity": raw["capacity"],
-        "b": raw["b"], "power": raw["power"],
-    })
+    links = pd.DataFrame(
+        {
+            "from_node": raw["init"] - 1,
+            "to_node": raw["term"] - 1,
+            "free_flow_time": raw["fftt"],
+            "capacity": raw["capacity"],
+            "b": raw["b"],
+            "power": raw["power"],
+        }
+    )
     assert (links["from_node"].to_numpy() == from_node).all()
     assert (links["to_node"].to_numpy() == to_node).all()
     rebuilt = pytraf.Network.from_tables(links)
@@ -101,8 +122,9 @@ def test_paths_table_is_consistent(sioux):
     assert np.allclose(rebuilt, result.links.by_class[0], atol=1e-6)
 
 
-@pytest.mark.parametrize("order", ["fixed", "shuffle", "alternate", "largest_gap",
-                                   "largest_demand", "smallest_demand"])
+@pytest.mark.parametrize(
+    "order", ["fixed", "shuffle", "alternate", "largest_gap", "largest_demand", "smallest_demand"]
+)
 def test_every_origin_order_converges(sioux, published, order):
     net, demand = sioux
     result = net.assign(demand, gap=1e-6, order=order, seed=3)
@@ -133,8 +155,13 @@ def test_chunk_size_and_threads(sioux, published):
 def test_phase_times(sioux):
     net, demand = sioux
     times = net.assign(demand, gap=1e-6).diagnostics.times
-    assert set(times) == {"initial_assignment", "shortest_paths", "flow_updates",
-                          "sweep_rebuild", "gap_checks"}
+    assert set(times) == {
+        "initial_assignment",
+        "shortest_paths",
+        "flow_updates",
+        "sweep_rebuild",
+        "gap_checks",
+    }
     assert all(t >= 0.0 for t in times.values())
     assert times["shortest_paths"] > 0.0
 
@@ -179,8 +206,14 @@ def test_objective_only_for_a_single_unit_pce_class(sioux):
 
 def two_parallel_links():
     """c1 = 10 + v1 and c2 = 20 + v2: capacity equals free-flow time and b = 1, power = 1."""
-    links = {"from_node": [0, 0], "to_node": [1, 1], "free_flow_time": [10.0, 20.0],
-             "capacity": [10.0, 20.0], "b": [1.0, 1.0], "power": [1.0, 1.0]}
+    links = {
+        "from_node": [0, 0],
+        "to_node": [1, 1],
+        "free_flow_time": [10.0, 20.0],
+        "capacity": [10.0, 20.0],
+        "b": [1.0, 1.0],
+        "power": [1.0, 1.0],
+    }
     return pytraf.Network.from_tables(links)
 
 
@@ -214,8 +247,14 @@ def test_pce_loads_the_network_by_its_weight():
 
 def two_turn_routes(turn_rows):
     """Routes 0-1-3 (links 0, 1) and 0-2-3 (links 2, 3); every link costs 3."""
-    links = {"from_node": [0, 1, 0, 2], "to_node": [1, 3, 2, 3], "free_flow_time": [3.0] * 4,
-             "capacity": [1.0] * 4, "b": [0.0] * 4, "power": [1.0] * 4}
+    links = {
+        "from_node": [0, 1, 0, 2],
+        "to_node": [1, 3, 2, 3],
+        "free_flow_time": [3.0] * 4,
+        "capacity": [1.0] * 4,
+        "b": [0.0] * 4,
+        "power": [1.0] * 4,
+    }
     net = pytraf.Network.from_tables(links, turn_rows)
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [30.0]})
     return net, demand
@@ -223,9 +262,14 @@ def two_turn_routes(turn_rows):
 
 def test_turn_delays_and_penalties_have_closed_form_equilibria():
     # Turn (0->1) has delay 2 + 0.2 v, turn (2->3) a constant delay of 5: vA = 15.
-    delays = {"from_link": [0, 2], "to_link": [1, 3],
-              "delay_free_flow": [2.0, 5.0], "delay_capacity": [10.0, 1.0],
-              "delay_b": [1.0, 0.0], "delay_power": [1.0, 1.0]}
+    delays = {
+        "from_link": [0, 2],
+        "to_link": [1, 3],
+        "delay_free_flow": [2.0, 5.0],
+        "delay_capacity": [10.0, 1.0],
+        "delay_b": [1.0, 0.0],
+        "delay_power": [1.0, 1.0],
+    }
     net, demand = two_turn_routes(delays)
     from_link, to_link = net.turn_links()
     assert list(zip(from_link, to_link)) == [(0, 1), (2, 3)]
@@ -248,8 +292,12 @@ def test_banned_turn_forces_the_other_route():
 
 def test_centroids_are_not_passed_through():
     # Node 1 sits on the cheap route; making it a centroid forces the long way round.
-    links = {"from_node": [0, 1, 0, 2], "to_node": [1, 3, 2, 3], "free_flow_time": [1.0, 1.0, 5.0, 5.0],
-             "capacity": [100.0] * 4}
+    links = {
+        "from_node": [0, 1, 0, 2],
+        "to_node": [1, 3, 2, 3],
+        "free_flow_time": [1.0, 1.0, 5.0, 5.0],
+        "capacity": [100.0] * 4,
+    }
     open_net = pytraf.Network.from_tables(links)
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [10.0]})
     nodes = {"node_id": [0, 1, 2, 3], "is_centroid": [False, True, False, False]}
@@ -273,21 +321,25 @@ def test_bad_input_raises_value_error(sioux):
     with pytest.raises(ValueError, match="missing column 'capacity'"):
         pytraf.Network.from_tables({"from_node": [0], "to_node": [1], "free_flow_time": [1.0]})
     with pytest.raises(ValueError, match="not in `nodes`: 5"):  # a node the table lacks
-        pytraf.Network.from_tables({"from_node": [0], "to_node": [5], "free_flow_time": [1.0],
-                                    "capacity": [1.0]}, nodes={"node_id": [0, 1]})
-    with pytest.raises(ValueError, match="not an allowed turn|NotAdjacent"):
+        pytraf.Network.from_tables(
+            {"from_node": [0], "to_node": [5], "free_flow_time": [1.0], "capacity": [1.0]},
+            nodes={"node_id": [0, 1]},
+        )
+    with pytest.raises(ValueError, match=r"not an allowed turn|NotAdjacent"):
         two_turn_routes({"from_link": [0], "to_link": [3], "penalty": [1.0]})
     with pytest.raises(ValueError, match="all of delay_free_flow"):
         two_turn_routes({"from_link": [0], "to_link": [1], "delay_free_flow": [1.0]})
-    with pytest.raises(ValueError, match="InvalidClass|pce"):
+    with pytest.raises(ValueError, match=r"InvalidClass|pce"):
         net.assign(pytraf.TrafficClass(demand, pce=0.0))
     with pytest.raises(IndexError):
         net.assign(demand, gap=1e-3).paths.arrays(4)
 
 
 def test_unreachable_demand_is_an_error():
-    net = pytraf.Network.from_tables({"from_node": [0], "to_node": [1], "free_flow_time": [1.0],
-                                      "capacity": [10.0]}, nodes={"node_id": [0, 1, 2]})
+    net = pytraf.Network.from_tables(
+        {"from_node": [0], "to_node": [1], "free_flow_time": [1.0], "capacity": [10.0]},
+        nodes={"node_id": [0, 1, 2]},
+    )
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [2], "flow": [1.0]})
     with pytest.raises(ValueError, match="no allowed path serves"):
         net.assign(demand)
@@ -295,9 +347,15 @@ def test_unreachable_demand_is_an_error():
 
 def two_zone_network():
     # 0 -> 1 -> 2; node 3 is isolated and nothing leaves node 2.
-    return pytraf.Network.from_tables({"from_node": [0, 1], "to_node": [1, 2],
-                                     "free_flow_time": [1.0, 1.0], "capacity": [100.0, 100.0]},
-                                    nodes={"node_id": [0, 1, 2, 3]})
+    return pytraf.Network.from_tables(
+        {
+            "from_node": [0, 1],
+            "to_node": [1, 2],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [100.0, 100.0],
+        },
+        nodes={"node_id": [0, 1, 2, 3]},
+    )
 
 
 def test_skip_unreachable_assigns_the_rest_and_reports_the_rest():
@@ -350,7 +408,7 @@ def test_skip_unreachable_changes_nothing_when_all_demand_is_routable():
 def test_unreachable_option_is_validated():
     net = two_zone_network()
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [2], "flow": [1.0]})
-    with pytest.raises(ValueError, match="unknown unreachable .ignore.: use one of"):
+    with pytest.raises(ValueError, match=r"unknown unreachable 'ignore': use one of"):
         net.assign(demand, unreachable="ignore")
 
 
@@ -375,8 +433,13 @@ def test_gmns_sioux_falls_matches_published_equilibrium(tmp_path):
     """Sioux Falls written as GMNS (km at 60 km/h makes length equal minutes)."""
     net = pytraf.Network.from_tntp(str(DATA / "SiouxFalls_net.tntp"))
     table = pd.read_csv(
-        DATA / "SiouxFalls_net.tntp", sep=r"\s+", skiprows=8, comment="~", header=None,
-        usecols=range(10), names=["f", "t", "cap", "len", "fft", "b", "power", "speed", "toll", "type"],
+        DATA / "SiouxFalls_net.tntp",
+        sep=r"\s+",
+        skiprows=8,
+        comment="~",
+        header=None,
+        usecols=range(10),
+        names=["f", "t", "cap", "len", "fft", "b", "power", "speed", "toll", "type"],
     )
     nodes = "node_id,zone_id\n" + "".join(f"{n},{n}\n" for n in range(1, 25))
     links = "link_id,from_node_id,to_node_id,directed,length,free_speed,capacity,lanes,vdf_alpha,vdf_beta\n"
@@ -385,7 +448,8 @@ def test_gmns_sioux_falls_matches_published_equilibrium(tmp_path):
     folder = write_gmns(tmp_path / "sf", nodes, links)
     o, d, q = read_trip_table()
     pd.DataFrame({"o_zone_id": o + 1, "d_zone_id": d + 1, "volume": q}).to_csv(
-        tmp_path / "demand.csv", index=False)
+        tmp_path / "demand.csv", index=False
+    )
 
     gmns = pytraf.Network.from_gmns(str(folder), length_unit="km", speed_unit="kph")
     assert gmns.num_links == net.num_links and gmns.node_ids[0] == "1"
@@ -399,8 +463,10 @@ def test_gmns_sioux_falls_matches_published_equilibrium(tmp_path):
 def gmns_example(tmp_path, links_extra=""):
     # Zone 7 spans nodes a and c; zone 8 is node b. One undirected link a-b.
     nodes = "node_id,zone_id\na,7\nb,8\nc,7\nd,\n"
-    links = (GMNS_LINK_HEAD + "ab,a,b,false,6,60,900,2\nbc,b,c,true,6,60,900,2\n"
-             "cd,c,d,true,1,60,900,1\nbd,b,d,true,1,60,900,1\n" + links_extra)
+    links = (
+        GMNS_LINK_HEAD + "ab,a,b,false,6,60,900,2\nbc,b,c,true,6,60,900,2\n"
+        "cd,c,d,true,1,60,900,1\nbd,b,d,true,1,60,900,1\n" + links_extra
+    )
     movements = "mvmt_id,node_id,ib_link_id,ob_link_id,penalty\n1,b,ab,bd,30\n"
     folder = write_gmns(tmp_path / "g", nodes, links, movements, "long_length,speed\nkm,kph\n")
     return pytraf.Network.from_gmns(str(folder))
@@ -425,9 +491,13 @@ def test_gmns_ids_reverse_copies_and_movements(tmp_path):
     assert table["gmns_link_id"].tolist() == ["ab", "ab", "bc", "cd", "bd"]
     assert table.loc["ab", "flow"] == 10.0 and table.loc["ab:reverse", "flow"] == 0.0
     # Other networks have no such column.
-    assert "gmns_link_id" not in two_parallel_links().assign(
-        pytraf.Demand.from_table({"origin": [0], "destination": [1], "flow": [1.0]})
-    ).links.to_pandas().columns
+    assert (
+        "gmns_link_id"
+        not in two_parallel_links()
+        .assign(pytraf.Demand.from_table({"origin": [0], "destination": [1], "flow": [1.0]}))
+        .links.to_pandas()
+        .columns
+    )
 
 
 def test_gmns_reverse_id_collision_is_an_error(tmp_path):
@@ -453,15 +523,25 @@ def test_gmns_zones_are_split_in_assign_and_unknown_zones_are_reported(tmp_path)
     assert result.links.flow.tolist() == [30.0, 0.0, 0.0, 0.0, 0.0]
     assert "zone without a node" in result.summary()
     # Without the unknown zone nothing is reported.
-    assert net.assign(pytraf.Demand.from_gmns(str(tmp_path / "demand.csv"), skip_unknown_zones=True),
-                      unreachable="skip").unknown_zone_flow == 5
+    assert (
+        net.assign(
+            pytraf.Demand.from_gmns(str(tmp_path / "demand.csv"), skip_unknown_zones=True),
+            unreachable="skip",
+        ).unknown_zone_flow
+        == 5
+    )
     only_known = tmp_path / "known.csv"
     only_known.write_text("o_zone_id,d_zone_id,volume\n7,8,60\n")
-    assert net.assign(pytraf.Demand.from_gmns(str(only_known)), unreachable="skip").unknown_zone_flow == 0
+    assert (
+        net.assign(pytraf.Demand.from_gmns(str(only_known)), unreachable="skip").unknown_zone_flow
+        == 0
+    )
 
 
 def test_gmns_needs_units_and_a_gmns_network(tmp_path):
-    folder = write_gmns(tmp_path / "g", "node_id\na\nb\n", GMNS_LINK_HEAD + "ab,a,b,true,1,60,900,1\n")
+    folder = write_gmns(
+        tmp_path / "g", "node_id\na\nb\n", GMNS_LINK_HEAD + "ab,a,b,true,1,60,900,1\n"
+    )
     with pytest.raises(ValueError, match="no length unit"):
         pytraf.Network.from_gmns(str(folder))
     sioux = pytraf.Network.from_tntp(str(DATA / "SiouxFalls_net.tntp"))
@@ -499,8 +579,9 @@ def test_preload_acts_like_fixed_traffic():
 def test_zero_preload_changes_nothing_and_bad_preloads_are_rejected(sioux):
     net, demand = sioux
     plain = net.assign(demand, gap=1e-6)
-    zero = net.assign(demand, gap=1e-6, link_preload=np.zeros(net.num_links),
-                       turn_preload=np.zeros(net.num_turns))
+    zero = net.assign(
+        demand, gap=1e-6, link_preload=np.zeros(net.num_links), turn_preload=np.zeros(net.num_turns)
+    )
     np.testing.assert_array_equal(zero.links.by_class[0], plain.links.by_class[0])
     assert zero.diagnostics.objective == plain.diagnostics.objective
     with pytest.raises(ValueError, match="link_preload has 3 entries"):
@@ -514,9 +595,14 @@ def test_zero_preload_changes_nothing_and_bad_preloads_are_rejected(sioux):
 
 def home_to_work():
     """The getting-started example: three routes from node 0 to node 3."""
-    links = pd.DataFrame({"from_node": [0, 1, 0, 2, 2], "to_node": [1, 3, 2, 3, 1],
-                          "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
-                          "capacity": [2000, 2000, 1500, 800, 1000]})
+    links = pd.DataFrame(
+        {
+            "from_node": [0, 1, 0, 2, 2],
+            "to_node": [1, 3, 2, 3, 1],
+            "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
+            "capacity": [2000, 2000, 1500, 800, 1000],
+        }
+    )
     net = pytraf.Network.from_tables(links)
     return net, pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [3000.0]})
 
@@ -549,7 +635,10 @@ def test_tables_label_classes_and_preloads():
     net, demand = home_to_work()
     trucks = pytraf.TrafficClass(
         pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [200.0]}),
-        pce=2.5, allowed_links=np.array([True, True, False, False, False]), name="trucks")
+        pce=2.5,
+        allowed_links=np.array([True, True, False, False, False]),
+        name="trucks",
+    )
     result = net.assign([demand, trucks], link_preload=np.full(5, 10.0))
     assert result.class_names == ["0", "trucks"]
 
@@ -567,18 +656,29 @@ def test_tables_label_classes_and_preloads():
 
 
 def test_volume_includes_the_preload_for_links_and_turns():
-    delays = {"from_link": [0, 2], "to_link": [1, 3],
-              "delay_free_flow": [2.0, 5.0], "delay_capacity": [10.0, 1.0],
-              "delay_b": [1.0, 0.0], "delay_power": [1.0, 1.0]}
+    delays = {
+        "from_link": [0, 2],
+        "to_link": [1, 3],
+        "delay_free_flow": [2.0, 5.0],
+        "delay_capacity": [10.0, 1.0],
+        "delay_b": [1.0, 0.0],
+        "delay_power": [1.0, 1.0],
+    }
     net, demand = two_turn_routes(delays)
     plain = net.assign(demand, gap=1e-10)
     np.testing.assert_allclose(plain.links.volume, plain.links.flow)
     np.testing.assert_allclose(plain.turns.volume, plain.turns.flow)
 
-    loaded = net.assign(demand, gap=1e-10, link_preload=np.array([1.0, 2.0, 3.0, 4.0]),
-                        turn_preload=np.array([5.0, 0.0]))
-    np.testing.assert_allclose(loaded.links.volume, loaded.links.flow + [1.0, 2.0, 3.0, 4.0])
-    np.testing.assert_allclose(loaded.turns.volume, loaded.turns.flow + [5.0, 0.0])
+    loaded = net.assign(
+        demand,
+        gap=1e-10,
+        link_preload=np.array([1.0, 2.0, 3.0, 4.0]),
+        turn_preload=np.array([5.0, 0.0]),
+    )
+    np.testing.assert_allclose(
+        loaded.links.volume, loaded.links.flow + np.array([1.0, 2.0, 3.0, 4.0])
+    )
+    np.testing.assert_allclose(loaded.turns.volume, loaded.turns.flow + np.array([5.0, 0.0]))
     np.testing.assert_allclose(loaded.links.preload, [1.0, 2.0, 3.0, 4.0])
     np.testing.assert_allclose(loaded.links.voc, loaded.links.volume / net.capacity)
     assert (loaded.links.volume >= loaded.links.flow).all()
@@ -648,7 +748,9 @@ def test_options_are_string_enums_that_check_their_values():
     by_enum = net.assign(demand, order=pytraf.Order.SHUFFLE, seed=2)
     by_name = net.assign(demand, order="shuffle", seed=2)
     np.testing.assert_array_equal(by_enum.links.flow, by_name.links.flow)
-    with pytest.raises(ValueError, match=r"unknown order 'sideways': use one of 'fixed', 'shuffle'"):
+    with pytest.raises(
+        ValueError, match=r"unknown order 'sideways': use one of 'fixed', 'shuffle'"
+    ):
         net.assign(demand, order="sideways")
     with pytest.raises(ValueError, match="unknown unreachable"):
         net.assign(demand, unreachable="ignore")
@@ -667,15 +769,20 @@ def test_options_after_classes_are_keyword_only():
 def test_function_and_method_are_the_same():
     net = two_zone_network()
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [2], "flow": [3.0]})
-    np.testing.assert_array_equal(pytraf.assign(net, demand).links.flow, net.assign(demand).links.flow)
+    np.testing.assert_array_equal(
+        pytraf.assign(net, demand).links.flow, net.assign(demand).links.flow
+    )
 
 
 def test_unreachable_error_names_the_pairs():
-    net = pytraf.Network.from_tables({"from_node": [0], "to_node": [1], "free_flow_time": [1.0],
-                                      "capacity": [10.0]}, nodes={"node_id": range(8)})
+    net = pytraf.Network.from_tables(
+        {"from_node": [0], "to_node": [1], "free_flow_time": [1.0], "capacity": [10.0]},
+        nodes={"node_id": range(8)},
+    )
     pairs = [(0, d) for d in range(2, 8)]  # six pairs have no path
     demand = pytraf.Demand.from_table(
-        {"origin": [o for o, _ in pairs], "destination": [d for _, d in pairs], "flow": [2.0] * 6})
+        {"origin": [o for o, _ in pairs], "destination": [d for _, d in pairs], "flow": [2.0] * 6}
+    )
     with pytest.raises(ValueError) as error:
         net.assign(demand)
     message = str(error.value)
@@ -685,7 +792,13 @@ def test_unreachable_error_names_the_pairs():
 
 
 def test_unreachable_error_names_your_ids_not_positions():
-    links = {"link_id": ["a"], "from_node": ["x"], "to_node": ["y"], "free_flow_time": [1.0], "capacity": [10.0]}
+    links = {
+        "link_id": ["a"],
+        "from_node": ["x"],
+        "to_node": ["y"],
+        "free_flow_time": [1.0],
+        "capacity": [10.0],
+    }
     net = pytraf.Network.from_tables(links, nodes={"node_id": ["w", "y", "x", "z"]})
     demand = pytraf.Demand.from_table({"origin": ["x"], "destination": ["z"], "flow": [2.0]})
     with pytest.raises(ValueError, match=r"'x' -> 'z' \(class 0, 2 trips\)"):
@@ -696,8 +809,20 @@ def test_table_is_gone_and_the_names_before_0_2_are_gone():
     net, result = two_class_result()
     for group in (result.links, result.turns, result.paths, result.unrouted):
         assert not hasattr(group, "table")
-    for name in ("link_volume", "turn_volume", "link_time", "link_flow", "unrouted_flow", "sweep_gaps",
-                 "times", "class_link_flow", "objective", "link_table", "path_table", "unrouted_table"):
+    for name in (
+        "link_volume",
+        "turn_volume",
+        "link_time",
+        "link_flow",
+        "unrouted_flow",
+        "sweep_gaps",
+        "times",
+        "class_link_flow",
+        "objective",
+        "link_table",
+        "path_table",
+        "unrouted_table",
+    ):
         assert not hasattr(result, name), name
     with pytest.raises(TypeError):
         result.paths(1)
@@ -710,7 +835,12 @@ def test_table_is_gone_and_the_names_before_0_2_are_gone():
 
 
 def test_removed_arguments_and_constructors():
-    links = {"from_node": [0, 1], "to_node": [1, 2], "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}
+    links = {
+        "from_node": [0, 1],
+        "to_node": [1, 2],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [10.0, 10.0],
+    }
     with pytest.raises(TypeError):
         pytraf.Network.from_tables(links, num_nodes=3)
     with pytest.raises(TypeError):
@@ -740,9 +870,15 @@ def sioux_tables():
     rows = [line.split() for line in (DATA / "SiouxFalls_net.tntp").read_text().splitlines()]
     rows = [r for r in rows if len(r) >= 10 and r[0].isdigit()]
     o, d, q = read_trip_table()
-    links = pd.DataFrame({"link_id": [f"{r[0]}-{r[1]}" for r in rows],
-                          "from_node": [int(r[0]) - 1 for r in rows], "to_node": [int(r[1]) - 1 for r in rows],
-                          "capacity": [float(r[2]) for r in rows], "free_flow_time": [float(r[4]) for r in rows]})
+    links = pd.DataFrame(
+        {
+            "link_id": [f"{r[0]}-{r[1]}" for r in rows],
+            "from_node": [int(r[0]) - 1 for r in rows],
+            "to_node": [int(r[1]) - 1 for r in rows],
+            "capacity": [float(r[2]) for r in rows],
+            "free_flow_time": [float(r[4]) for r in rows],
+        }
+    )
     return links, pd.DataFrame({"origin": o, "destination": d, "flow": q})
 
 
@@ -790,7 +926,9 @@ def test_warm_start_matches_links_by_id_after_reordering():
     links, trips = sioux_tables()
     demand = pytraf.Demand.from_table(trips)
     base = pytraf.Network.from_tables(links).assign(demand, gap=1e-9)
-    shuffled = pytraf.Network.from_tables(links.sample(frac=1.0, random_state=4).reset_index(drop=True))
+    shuffled = pytraf.Network.from_tables(
+        links.sample(frac=1.0, random_state=4).reset_index(drop=True)
+    )
     assert shuffled.link_ids.tolist() != base.network.link_ids.tolist()
     warm = shuffled.assign(demand, gap=1e-9, warm_start=base)
     info = warm.diagnostics.warm_start
@@ -806,7 +944,9 @@ def test_warm_start_with_row_numbers_needs_the_same_links_in_the_same_order():
     demand = pytraf.Demand.from_table(trips)
     base = pytraf.Network.from_tables(plain).assign(demand, gap=1e-6)
     same = pytraf.Network.from_tables(plain)
-    assert same.assign(demand, gap=1e-6, warm_start=base).diagnostics.warm_start.reassigned_flow == 0
+    assert (
+        same.assign(demand, gap=1e-6, warm_start=base).diagnostics.warm_start.reassigned_flow == 0
+    )
     # A removed row would shift every id after it.
     removed = pytraf.Network.from_tables(plain.drop(index=[3]).reset_index(drop=True))
     with pytest.raises(ValueError, match="link_id column"):
@@ -816,24 +956,49 @@ def test_warm_start_with_row_numbers_needs_the_same_links_in_the_same_order():
         pytraf.Network.from_tables(links.drop(index=[3])).assign(demand, warm_start=base)
     with pytest.raises(ValueError, match="link_id column"):
         pytraf.Network.from_tables(plain).assign(
-            demand, warm_start=pytraf.Network.from_tables(links.drop(index=[3])).assign(demand, gap=1e-3))
+            demand,
+            warm_start=pytraf.Network.from_tables(links.drop(index=[3])).assign(demand, gap=1e-3),
+        )
 
 
 def test_warm_start_row_numbers_compare_node_ids_not_positions():
     # Both have two links and positions (0 -> 1, 1 -> 2), but the node ids differ.
-    a = pytraf.Network.from_tables({"from_node": [10, 20], "to_node": [20, 30],
-                                    "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]})
-    b = pytraf.Network.from_tables({"from_node": [10, 20], "to_node": [20, 40],
-                                    "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]})
+    a = pytraf.Network.from_tables(
+        {
+            "from_node": [10, 20],
+            "to_node": [20, 30],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    )
+    b = pytraf.Network.from_tables(
+        {
+            "from_node": [10, 20],
+            "to_node": [20, 40],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    )
     base = a.assign(pytraf.Demand.from_table({"origin": [10], "destination": [30], "flow": [1.0]}))
     with pytest.raises(ValueError, match="link_id column"):
-        b.assign(pytraf.Demand.from_table({"origin": [10], "destination": [40], "flow": [1.0]}), warm_start=base)
+        b.assign(
+            pytraf.Demand.from_table({"origin": [10], "destination": [40], "flow": [1.0]}),
+            warm_start=base,
+        )
     # Integer and string ends are different nodes too.
-    c = pytraf.Network.from_tables({"from_node": ["10", "20"], "to_node": ["20", "30"],
-                                    "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]})
+    c = pytraf.Network.from_tables(
+        {
+            "from_node": ["10", "20"],
+            "to_node": ["20", "30"],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    )
     with pytest.raises(ValueError, match="link_id column"):
-        c.assign(pytraf.Demand.from_table({"origin": ["10"], "destination": ["30"], "flow": [1.0]}),
-                 warm_start=base)
+        c.assign(
+            pytraf.Demand.from_table({"origin": ["10"], "destination": ["30"], "flow": [1.0]}),
+            warm_start=base,
+        )
 
 
 def test_warm_start_matches_classes_by_name(sioux):
@@ -851,7 +1016,12 @@ def test_warm_start_matches_classes_by_name(sioux):
 
 
 def test_warm_start_with_no_link_id_in_common_is_an_error():
-    ends = {"from_node": [0, 1], "to_node": [1, 2], "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}
+    ends = {
+        "from_node": [0, 1],
+        "to_node": [1, 2],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [10.0, 10.0],
+    }
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [2], "flow": [1.0]})
     ints = pytraf.Network.from_tables({**ends, "link_id": [1, 2]})
     strings = pytraf.Network.from_tables({**ends, "link_id": ["1", "2"]})
@@ -860,16 +1030,18 @@ def test_warm_start_with_no_link_id_in_common_is_an_error():
         strings.assign(demand, warm_start=base)
 
 
-
-
 # ------------------------------------------------------------------ ids
 
 
 def ring_links(**extra):
     """Home -> Work example with the caller's ids: nodes 10, 20, 30, 40 and links L0 ... L4."""
-    links = {"link_id": ["L0", "L1", "L2", "L3", "L4"],
-             "from_node": [10, 20, 10, 30, 30], "to_node": [20, 40, 30, 40, 20],
-             "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0], "capacity": [2000, 2000, 1500, 800, 1000]}
+    links = {
+        "link_id": ["L0", "L1", "L2", "L3", "L4"],
+        "from_node": [10, 20, 10, 30, 30],
+        "to_node": [20, 40, 30, 40, 20],
+        "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
+        "capacity": [2000, 2000, 1500, 800, 1000],
+    }
     links.update(extra)
     return links
 
@@ -912,17 +1084,28 @@ def test_non_contiguous_and_string_ids_round_trip():
 
 
 def test_string_node_ids_and_unsorted_nodes_table():
-    nodes = {"node_id": ["work", "mid", "centre", "home"], "is_centroid": [True, False, False, True]}
-    links = {"link_id": [7, 3, 9, 1, 5], "from_node": ["home", "mid", "home", "centre", "centre"],
-             "to_node": ["mid", "work", "centre", "work", "mid"],
-             "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0], "capacity": [2000, 2000, 1500, 800, 1000]}
+    nodes = {
+        "node_id": ["work", "mid", "centre", "home"],
+        "is_centroid": [True, False, False, True],
+    }
+    links = {
+        "link_id": [7, 3, 9, 1, 5],
+        "from_node": ["home", "mid", "home", "centre", "centre"],
+        "to_node": ["mid", "work", "centre", "work", "mid"],
+        "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
+        "capacity": [2000, 2000, 1500, 800, 1000],
+    }
     net = pytraf.Network.from_tables(links, nodes=nodes)
     assert net.node_ids.tolist() == ["work", "mid", "centre", "home"]  # the table's order
     assert net.is_centroid.tolist() == [True, False, False, True]
-    result = net.assign(pytraf.Demand.from_table(
-        {"origin": ["home"], "destination": ["work"], "flow": [3000.0]}), gap=1e-10)
+    result = net.assign(
+        pytraf.Demand.from_table({"origin": ["home"], "destination": ["work"], "flow": [3000.0]}),
+        gap=1e-10,
+    )
     reference, ref_demand = home_to_work()
-    np.testing.assert_allclose(result.links.flow, reference.assign(ref_demand, gap=1e-10).links.flow, atol=1e-6)
+    np.testing.assert_allclose(
+        result.links.flow, reference.assign(ref_demand, gap=1e-10).links.flow, atol=1e-6
+    )
     table = result.links.to_pandas()
     assert table.index.tolist() == [7, 3, 9, 1, 5]
     assert table.loc[9, "from_node"] == "home" and table.loc[9, "to_node"] == "centre"
@@ -930,10 +1113,17 @@ def test_string_node_ids_and_unsorted_nodes_table():
 
 
 def test_integer_node_ids_without_a_nodes_table_are_sorted_and_may_have_gaps():
-    links = {"from_node": [30, 7], "to_node": [7, 100], "free_flow_time": [1.0, 1.0], "capacity": [5.0, 5.0]}
+    links = {
+        "from_node": [30, 7],
+        "to_node": [7, 100],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [5.0, 5.0],
+    }
     net = pytraf.Network.from_tables(links)
     assert net.node_ids.tolist() == [7, 30, 100] and net.num_nodes == 3
-    result = net.assign(pytraf.Demand.from_table({"origin": [30], "destination": [100], "flow": [2.0]}))
+    result = net.assign(
+        pytraf.Demand.from_table({"origin": [30], "destination": [100], "flow": [2.0]})
+    )
     assert result.links.flow.tolist() == [2.0, 2.0]
     # Tables that already use 0, 1, 2, ... keep their meaning.
     zero_based = pytraf.Network.from_tables({**links, "from_node": [2, 0], "to_node": [0, 1]})
@@ -946,8 +1136,9 @@ def test_one_demand_serves_networks_with_other_nodes():
     full = pytraf.Network.from_tables(links)
     # Another network of the same size with the node numbers shifted: the old demand would
     # have been taken for it silently; now its ids are not found.
-    shifted = pytraf.Network.from_tables(links.assign(from_node=links["from_node"] + 100,
-                                                      to_node=links["to_node"] + 100))
+    shifted = pytraf.Network.from_tables(
+        links.assign(from_node=links["from_node"] + 100, to_node=links["to_node"] + 100)
+    )
     assert shifted.num_nodes == full.num_nodes
     with pytest.raises(ValueError, match="not in the network: 0, 1, 2, 3, 4 and 19 more"):
         shifted.assign(demand)
@@ -963,29 +1154,42 @@ def test_one_demand_serves_networks_with_other_nodes():
 def test_unknown_node_is_an_error_but_an_isolated_node_is_unreachable():
     links = {"from_node": ["a"], "to_node": ["b"], "free_flow_time": [1.0], "capacity": [10.0]}
     net = pytraf.Network.from_tables(links, nodes={"node_id": ["a", "b", "island"]})
-    to_island = pytraf.Demand.from_table({"origin": ["a"], "destination": ["island"], "flow": [4.0]})
+    to_island = pytraf.Demand.from_table(
+        {"origin": ["a"], "destination": ["island"], "flow": [4.0]}
+    )
     with pytest.raises(ValueError, match="no allowed path serves"):
         net.assign(to_island)
     result = net.assign(to_island, unreachable="skip")
     assert result.unrouted.flow == 4.0
-    assert result.unrouted.to_pandas()[["origin", "destination"]].values.tolist() == [["a", "island"]]
+    assert result.unrouted.to_pandas()[["origin", "destination"]].values.tolist() == [
+        ["a", "island"]
+    ]
 
-    typo = pytraf.Demand.from_table({"origin": ["a", "a", "c"], "destination": ["b", "bridge", "d"],
-                                     "flow": [1.0, 1.0, 1.0]})
+    typo = pytraf.Demand.from_table(
+        {"origin": ["a", "a", "c"], "destination": ["b", "bridge", "d"], "flow": [1.0, 1.0, 1.0]}
+    )
     for option in ("error", "skip"):  # also with skip: it is usually a typo
-        with pytest.raises(ValueError, match=r"demand: 3 node id\(s\) not in the network: 'c', 'bridge', 'd'"):
+        with pytest.raises(
+            ValueError, match=r"demand: 3 node id\(s\) not in the network: 'c', 'bridge', 'd'"
+        ):
             net.assign(typo, unreachable=option)
-    many = pytraf.Demand.from_table({"origin": ["a"] * 8, "destination": [f"n{i}" for i in range(8)],
-                                     "flow": [1.0] * 8})
+    many = pytraf.Demand.from_table(
+        {"origin": ["a"] * 8, "destination": [f"n{i}" for i in range(8)], "flow": [1.0] * 8}
+    )
     with pytest.raises(ValueError, match=r"'n0', 'n1', 'n2', 'n3', 'n4' and 3 more"):
         net.assign(many)
     # Links and nodes of a table must be in `nodes`.
-    with pytest.raises(ValueError, match="links\\['to_node'\\].*not in `nodes`: 'b'"):
+    with pytest.raises(ValueError, match=r"links\['to_node'\].*not in `nodes`: 'b'"):
         pytraf.Network.from_tables(links, nodes={"node_id": ["a"]})
 
 
 def test_integer_and_string_ids_are_different_ids_and_the_error_says_so():
-    links = {"from_node": [1, 2], "to_node": [2, 3], "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}
+    links = {
+        "from_node": [1, 2],
+        "to_node": [2, 3],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [10.0, 10.0],
+    }
     ints = pytraf.Network.from_tables(links)
     as_text = pytraf.Demand.from_table({"origin": ["1"], "destination": ["3"], "flow": [1.0]})
     with pytest.raises(ValueError) as error:
@@ -1001,17 +1205,25 @@ def test_integer_and_string_ids_are_different_ids_and_the_error_says_so():
     with pytest.raises(ValueError, match="'0' is a string, but 0 is a link id"):
         pytraf.Network.from_tables(links).assign(
             pytraf.Demand.from_table({"origin": [1], "destination": [3], "flow": [1.0]}),
-            link_preload={"0": 1.0})
+            link_preload={"0": 1.0},
+        )
 
 
 def test_mixed_integer_and_string_ids_are_never_coerced():
     # 1 and "1" are two nodes; a list that mixes them must not become all strings.
-    links = {"link_id": ["a", "b"], "from_node": [1, "1"], "to_node": ["1", 2],
-             "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}
+    links = {
+        "link_id": ["a", "b"],
+        "from_node": [1, "1"],
+        "to_node": ["1", 2],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [10.0, 10.0],
+    }
     net = pytraf.Network.from_tables(links)
     assert net.num_nodes == 3
-    assert sorted(map(repr, net.node_ids.tolist())) == ["'1'", '1', '2']
-    demand = pytraf.Demand.from_table({"origin": [1, "1"], "destination": ["1", 2], "flow": [3.0, 5.0]})
+    assert sorted(map(repr, net.node_ids.tolist())) == ["'1'", "1", "2"]
+    demand = pytraf.Demand.from_table(
+        {"origin": [1, "1"], "destination": ["1", 2], "flow": [3.0, 5.0]}
+    )
     result = net.assign(demand)
     assert result.links.flow.tolist() == [3.0, 5.0]
     table = result.links.to_pandas()
@@ -1020,7 +1232,14 @@ def test_mixed_integer_and_string_ids_are_never_coerced():
     assert repr(demand.origins.tolist()) == "[1, '1']"
     # Arrays from numpy and pandas behave the same.
     pandas_demand = pytraf.Demand.from_table(
-        pd.DataFrame({"origin": pd.Series([1, "1"], dtype=object), "destination": ["1", 2], "flow": [3.0, 5.0]}))
+        pd.DataFrame(
+            {
+                "origin": pd.Series([1, "1"], dtype=object),
+                "destination": ["1", 2],
+                "flow": [3.0, 5.0],
+            }
+        )
+    )
     np.testing.assert_array_equal(net.assign(pandas_demand).links.flow, result.links.flow)
 
 
@@ -1035,18 +1254,29 @@ def test_bad_ids_are_reported_clearly():
     with pytest.raises(ValueError, match=r"found NoneType \(None and NaN are missing"):
         pytraf.Network.from_tables({**base, "from_node": [0, None]})
     with pytest.raises(ValueError, match="found float"):
-        pytraf.Demand.from_table({"origin": ["a", float("nan")], "destination": ["b", "b"], "flow": [1.0, 1.0]})
+        pytraf.Demand.from_table(
+            {"origin": ["a", float("nan")], "destination": ["b", "b"], "flow": [1.0, 1.0]}
+        )
     with pytest.raises(ValueError, match="found bool"):
-        pytraf.Demand.from_table({"origin": [True, False], "destination": [1, 1], "flow": [1.0, 1.0]})
+        pytraf.Demand.from_table(
+            {"origin": [True, False], "destination": [1, 1], "flow": [1.0, 1.0]}
+        )
     # Whole floats are fine: a column with integers that went through floating point.
     ok = pytraf.Network.from_tables({**base, "from_node": [0.0, 1.0]})
     assert ok.node_ids.tolist() == [0, 1, 2]
-    with pytest.raises(ValueError, match=r"trips\['destination'\] has 1 entries, but trips has 2 rows"):
+    with pytest.raises(
+        ValueError, match=r"trips\['destination'\] has 1 entries, but trips has 2 rows"
+    ):
         pytraf.Demand.from_table({"origin": [0, 1], "destination": [1], "flow": [1.0]})
 
 
 def test_duplicate_ids_are_errors():
-    base = {"from_node": [0, 1], "to_node": [1, 2], "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}
+    base = {
+        "from_node": [0, 1],
+        "to_node": [1, 2],
+        "free_flow_time": [1.0, 1.0],
+        "capacity": [10.0, 10.0],
+    }
     with pytest.raises(ValueError, match="duplicate link ids: 'a'"):
         pytraf.Network.from_tables({**base, "link_id": ["a", "a"]})
     with pytest.raises(ValueError, match="duplicate link ids: 3"):
@@ -1058,17 +1288,31 @@ def test_duplicate_ids_are_errors():
 
 
 def test_turn_tables_use_link_ids_and_report_unknown_ones():
-    delays = {"from_link": ["L0", "L2"], "to_link": ["L1", "L3"],
-              "delay_free_flow": [2.0, 5.0], "delay_capacity": [10.0, 1.0],
-              "delay_b": [1.0, 0.0], "delay_power": [1.0, 1.0]}
-    links = {"link_id": ["L0", "L1", "L2", "L3"], "from_node": [0, 1, 0, 2], "to_node": [1, 3, 2, 3],
-             "free_flow_time": [3.0] * 4, "capacity": [1.0] * 4, "b": [0.0] * 4, "power": [1.0] * 4}
+    delays = {
+        "from_link": ["L0", "L2"],
+        "to_link": ["L1", "L3"],
+        "delay_free_flow": [2.0, 5.0],
+        "delay_capacity": [10.0, 1.0],
+        "delay_b": [1.0, 0.0],
+        "delay_power": [1.0, 1.0],
+    }
+    links = {
+        "link_id": ["L0", "L1", "L2", "L3"],
+        "from_node": [0, 1, 0, 2],
+        "to_node": [1, 3, 2, 3],
+        "free_flow_time": [3.0] * 4,
+        "capacity": [1.0] * 4,
+        "b": [0.0] * 4,
+        "power": [1.0] * 4,
+    }
     net = pytraf.Network.from_tables(links, delays)
     demand = pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [30.0]})
     result = net.assign(demand, gap=1e-10)
     np.testing.assert_allclose(result.turns.flow, [15.0, 15.0], atol=1e-6)
     with pytest.raises(ValueError, match=r"turns\['from_link'\].*not in the network: 'L9'"):
-        pytraf.Network.from_tables(links, {"from_link": ["L9"], "to_link": ["L1"], "banned": [True]})
+        pytraf.Network.from_tables(
+            links, {"from_link": ["L9"], "to_link": ["L1"], "banned": [True]}
+        )
 
 
 # ------------------------------------------------------------ values per link
@@ -1076,8 +1320,15 @@ def test_turn_tables_use_link_ids_and_report_unknown_ones():
 
 def keyed_network():
     """c_a = 10 + v_a, c_b = 20 + v_b, with string link ids and a table of turns."""
-    links = {"link_id": ["a", "b"], "from_node": [0, 0], "to_node": [1, 1], "free_flow_time": [10.0, 20.0],
-             "capacity": [10.0, 20.0], "b": [1.0, 1.0], "power": [1.0, 1.0]}
+    links = {
+        "link_id": ["a", "b"],
+        "from_node": [0, 0],
+        "to_node": [1, 1],
+        "free_flow_time": [10.0, 20.0],
+        "capacity": [10.0, 20.0],
+        "b": [1.0, 1.0],
+        "power": [1.0, 1.0],
+    }
     return pytraf.Network.from_tables(links)
 
 
@@ -1104,29 +1355,44 @@ def test_link_preload_may_be_keyed_and_defaults_to_zero():
 def test_extra_link_cost_and_allowed_links_may_be_keyed():
     net = keyed_network()
     ten = pytraf.Demand.from_table(TEN)
-    reference = net.assign([ten, pytraf.TrafficClass(ten, extra_link_cost=np.array([5.0, 0.0]))], gap=1e-10)
+    reference = net.assign(
+        [ten, pytraf.TrafficClass(ten, extra_link_cost=np.array([5.0, 0.0]))], gap=1e-10
+    )
     for toll in (pd.Series({"a": 5.0}), {"a": 5.0}):  # link b is left out: no extra cost
         result = net.assign([ten, pytraf.TrafficClass(ten, extra_link_cost=toll)], gap=1e-10)
         np.testing.assert_allclose(result.links.by_class[1], reference.links.by_class[1])
     np.testing.assert_allclose(reference.links.by_class[1], [2.5, 7.5], atol=1e-6)
 
     twenty_five = pytraf.Demand.from_table({**TEN, "flow": [25.0]})
-    for closed in (pd.Series({"a": False}), {"a": False}, pd.Series([True, False], index=["b", "a"])):
-        result = net.assign([twenty_five, pytraf.TrafficClass(ten, allowed_links=closed)], gap=1e-10)
+    for closed in (
+        pd.Series({"a": False}),
+        {"a": False},
+        pd.Series([True, False], index=["b", "a"]),
+    ):
+        result = net.assign(
+            [twenty_five, pytraf.TrafficClass(ten, allowed_links=closed)], gap=1e-10
+        )
         # Links left out of a keyed input stay allowed, so class 1 can only use link b.
         np.testing.assert_allclose(result.links.by_class[1], [0.0, 10.0], atol=1e-6)
-    with pytest.raises(ValueError, match="allowed_links: 1 link id.*'x'"):
+    with pytest.raises(ValueError, match=r"allowed_links: 1 link id.*'x'"):
         net.assign(pytraf.TrafficClass(ten, allowed_links={"x": False}))
-    with pytest.raises(ValueError, match="extra_link_cost: 1 link id.*'x'"):
+    with pytest.raises(ValueError, match=r"extra_link_cost: 1 link id.*'x'"):
         net.assign(pytraf.TrafficClass(ten, extra_link_cost=pd.Series({"x": 1.0})))
     with pytest.raises(ValueError, match="allowed_links has 3 entries, expected 2"):
         net.assign(pytraf.TrafficClass(ten, allowed_links=[True, True, False]))
 
 
 def test_turn_preload_may_be_keyed_by_link_pairs():
-    net, demand = two_turn_routes({"from_link": [0, 2], "to_link": [1, 3],
-                                   "delay_free_flow": [2.0, 5.0], "delay_capacity": [10.0, 1.0],
-                                   "delay_b": [1.0, 0.0], "delay_power": [1.0, 1.0]})
+    net, demand = two_turn_routes(
+        {
+            "from_link": [0, 2],
+            "to_link": [1, 3],
+            "delay_free_flow": [2.0, 5.0],
+            "delay_capacity": [10.0, 1.0],
+            "delay_b": [1.0, 0.0],
+            "delay_power": [1.0, 1.0],
+        }
+    )
     by_array = net.assign(demand, gap=1e-10, turn_preload=np.array([5.0, 0.0]))
     assert by_array.turns.preload.tolist() == [5.0, 0.0]
     index = pd.MultiIndex.from_tuples([(0, 1)])
@@ -1136,7 +1402,7 @@ def test_turn_preload_may_be_keyed_by_link_pairs():
         np.testing.assert_allclose(result.turns.volume, by_array.turns.volume)
     with pytest.raises(ValueError, match=r"turn_preload: not an allowed turn: \(0, 3\)"):
         net.assign(demand, turn_preload={(0, 3): 1.0})
-    with pytest.raises(ValueError, match="turn_preload from_link: 1 link id.*9"):
+    with pytest.raises(ValueError, match=r"turn_preload from_link: 1 link id.*9"):
         net.assign(demand, turn_preload={(9, 1): 1.0})
     with pytest.raises(ValueError, match="pairs"):
         net.assign(demand, turn_preload={0: 1.0})
@@ -1151,15 +1417,19 @@ def three_class_result():
     net, demand = home_to_work()
     trucks = pytraf.TrafficClass(
         pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [200.0]}),
-        pce=2.5, allowed_links=np.array([True, True, False, False, False]), name="trucks")
+        pce=2.5,
+        allowed_links=np.array([True, True, False, False, False]),
+        name="trucks",
+    )
     buses = pytraf.TrafficClass(
-        pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [50.0]}), name="buses")
+        pytraf.Demand.from_table({"origin": [0], "destination": [3], "flow": [50.0]}), name="buses"
+    )
     cars = pytraf.TrafficClass(demand, name="cars")
     return net, net.assign([cars, trucks, buses], gap=1e-9)
 
 
 def test_classes_are_selected_by_name_or_position_and_default_to_all():
-    net, result = three_class_result()
+    _, result = three_class_result()
     paths = result.paths
     everything = paths.arrays()
     assert set(everything["class_index"].tolist()) == {0, 1, 2}
@@ -1178,8 +1448,10 @@ def test_classes_are_selected_by_name_or_position_and_default_to_all():
         # Offsets still delimit each path's links in the combined arrays.
         offsets, links = everything["link_offsets"], everything["links"]
         combined = [links[a:b].tolist() for a, b, r in zip(offsets[:-1], offsets[1:], rows) if r]
-        single = [by_name["links"][a:b].tolist()
-                  for a, b in zip(by_name["link_offsets"][:-1], by_name["link_offsets"][1:])]
+        single = [
+            by_name["links"][a:b].tolist()
+            for a, b in zip(by_name["link_offsets"][:-1], by_name["link_offsets"][1:])
+        ]
         assert combined == single
     assert paths.arrays("trucks")["flow"].sum() == pytest.approx(200.0)
 
@@ -1211,7 +1483,9 @@ def test_a_single_class_result_has_a_class_array_too():
 def test_duplicate_class_names_are_an_error():
     net, demand = home_to_work()
     with pytest.raises(ValueError, match="two classes are named 'cars'"):
-        net.assign([pytraf.TrafficClass(demand, name="cars"), pytraf.TrafficClass(demand, name="cars")])
+        net.assign(
+            [pytraf.TrafficClass(demand, name="cars"), pytraf.TrafficClass(demand, name="cars")]
+        )
     # A name that equals another class's position counts too.
     with pytest.raises(ValueError, match="two classes are named '0'"):
         net.assign([demand, pytraf.TrafficClass(demand, name="0")])
@@ -1303,6 +1577,7 @@ except ImportError as e:
 """
     import subprocess
     import sys
+
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.startswith("ok"), out.stderr
 
@@ -1311,10 +1586,17 @@ def test_a_large_string_demand_is_resolved_without_a_python_loop_per_row():
     rng = np.random.default_rng(0)
     n = 300_000
     names = np.array([f"zone-{i}" for i in range(50)])
-    links = {"from_node": names[:-1], "to_node": names[1:], "free_flow_time": np.ones(49), "capacity": np.full(49, 1e6)}
+    links = {
+        "from_node": names[:-1],
+        "to_node": names[1:],
+        "free_flow_time": np.ones(49),
+        "capacity": np.full(49, 1e6),
+    }
     net = pytraf.Network.from_tables(links)
     o = rng.integers(0, 49, n)
-    demand = pytraf.Demand.from_table({"origin": names[o], "destination": names[o + 1], "flow": np.ones(n)})
+    demand = pytraf.Demand.from_table(
+        {"origin": names[o], "destination": names[o + 1], "flow": np.ones(n)}
+    )
     result = net.assign(demand, gap=1e-3, max_iter=2)
     assert result.paths.arrays()["flow"].sum() == pytest.approx(n)
 
@@ -1327,22 +1609,33 @@ def test_unknown_zone_flow_counts_per_class(tmp_path):
     (tmp_path / "demand.csv").write_text("o_zone_id,d_zone_id,volume\n7,8,60\n9,8,5\n")
     one = pytraf.Demand.from_gmns(str(tmp_path / "demand.csv"), skip_unknown_zones=True)
     other = pytraf.Demand.from_gmns(str(tmp_path / "demand.csv"), skip_unknown_zones=True)
-    shared = net.assign([pytraf.TrafficClass(one, name="a"), pytraf.TrafficClass(one, name="b")],
-                        unreachable="skip")
-    separate = net.assign([pytraf.TrafficClass(one, name="a"), pytraf.TrafficClass(other, name="b")],
-                          unreachable="skip")
+    shared = net.assign(
+        [pytraf.TrafficClass(one, name="a"), pytraf.TrafficClass(one, name="b")], unreachable="skip"
+    )
+    separate = net.assign(
+        [pytraf.TrafficClass(one, name="a"), pytraf.TrafficClass(other, name="b")],
+        unreachable="skip",
+    )
     assert shared.unknown_zone_flow == separate.unknown_zone_flow == 10.0
 
 
 def test_unknown_id_hints_survive_odd_strings():
-    net = pytraf.Network.from_tables({"from_node": [1, 2], "to_node": [2, 3],
-                                      "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]})
+    net = pytraf.Network.from_tables(
+        {
+            "from_node": [1, 2],
+            "to_node": [2, 3],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    )
     for odd in ("99999999999999999999", "²", "-", "", " 7 "):
         demand = pytraf.Demand.from_table({"origin": [odd], "destination": [3], "flow": [1.0]})
-        with pytest.raises(ValueError, match="node id.s. not in the network"):
+        with pytest.raises(ValueError, match=r"node id\(s\) not in the network"):
             net.assign(demand)
     with pytest.raises(ValueError, match="must fit in 64 bits"):  # as an integer it is not an id
-        pytraf.Demand.from_table({"origin": [99999999999999999999], "destination": [3], "flow": [1.0]})
+        pytraf.Demand.from_table(
+            {"origin": [99999999999999999999], "destination": [3], "flow": [1.0]}
+        )
 
 
 def test_per_link_values_must_be_one_dimensional():
@@ -1378,22 +1671,48 @@ def test_a_named_index_level_works_as_an_id_column():
 
 
 def test_index_levels_of_every_id_column_and_multiindex_demand():
-    nodes = pd.DataFrame({"node_id": ["x", "y", "z"], "is_centroid": [True, False, True]}).set_index("node_id")
-    links = pd.DataFrame({"link_id": ["a", "b"], "from_node": ["x", "y"], "to_node": ["y", "z"],
-                          "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]}).set_index(["link_id"])
-    turns = pd.DataFrame({"from_link": ["a"], "to_link": ["b"], "banned": [True]}).set_index(["from_link", "to_link"])
-    net = pytraf.Network.from_tables(links.set_index(["from_node", "to_node"], append=True), turns, nodes=nodes)
-    assert net.node_ids.tolist() == ["x", "y", "z"] and net.is_centroid.tolist() == [True, False, True]
+    nodes = pd.DataFrame(
+        {"node_id": ["x", "y", "z"], "is_centroid": [True, False, True]}
+    ).set_index("node_id")
+    links = pd.DataFrame(
+        {
+            "link_id": ["a", "b"],
+            "from_node": ["x", "y"],
+            "to_node": ["y", "z"],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    ).set_index(["link_id"])
+    turns = pd.DataFrame({"from_link": ["a"], "to_link": ["b"], "banned": [True]}).set_index(
+        ["from_link", "to_link"]
+    )
+    net = pytraf.Network.from_tables(
+        links.set_index(["from_node", "to_node"], append=True), turns, nodes=nodes
+    )
+    assert net.node_ids.tolist() == ["x", "y", "z"] and net.is_centroid.tolist() == [
+        True,
+        False,
+        True,
+    ]
     assert net.link_ids.tolist() == ["a", "b"] and net.num_turns == 0
-    rows = pd.DataFrame({"origin": ["x", "x", "y"], "destination": ["y", "y", "z"], "flow": [1.0, 2.0, 5.0]})
+    rows = pd.DataFrame(
+        {"origin": ["x", "x", "y"], "destination": ["y", "y", "z"], "flow": [1.0, 2.0, 5.0]}
+    )
     summed = rows.groupby(["origin", "destination"]).sum()
     demand = pytraf.Demand.from_table(summed)
     assert demand.origins.tolist() == ["x", "y"] and demand.flows.tolist() == [3.0, 5.0]
 
 
 def test_column_and_index_level_must_agree_and_other_indexes_are_ignored():
-    base = pd.DataFrame({"link_id": ["a", "b"], "from_node": [0, 1], "to_node": [1, 2],
-                         "free_flow_time": [1.0, 1.0], "capacity": [10.0, 10.0]})
+    base = pd.DataFrame(
+        {
+            "link_id": ["a", "b"],
+            "from_node": [0, 1],
+            "to_node": [1, 2],
+            "free_flow_time": [1.0, 1.0],
+            "capacity": [10.0, 10.0],
+        }
+    )
     same = base.set_index("link_id", drop=False)
     assert pytraf.Network.from_tables(same).link_ids.tolist() == ["a", "b"]
     clash = base.set_index(pd.Index(["p", "q"], name="link_id"))
@@ -1408,5 +1727,8 @@ def test_column_and_index_level_must_agree_and_other_indexes_are_ignored():
     with pytest.raises(ValueError, match="missing column 'capacity'"):
         pytraf.Network.from_tables(base.set_index("capacity"))
     with pytest.raises(ValueError, match="missing column 'flow'"):
-        pytraf.Demand.from_table(pd.DataFrame({"origin": [0], "destination": [1]}).set_index(
-            pd.Index([1.0], name="flow")))
+        pytraf.Demand.from_table(
+            pd.DataFrame({"origin": [0], "destination": [1]}).set_index(
+                pd.Index([1.0], name="flow")
+            )
+        )

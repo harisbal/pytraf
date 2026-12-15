@@ -1,6 +1,7 @@
 """Tests for turn dicts, scalar columns, direct path arrays and fetch_tntp (no internet)."""
 
 import copy
+import dataclasses
 import hashlib
 import pickle
 import sys
@@ -17,14 +18,18 @@ SIOUX = Path(__file__).resolve().parents[2] / "data" / "tntp" / "SiouxFalls"
 
 
 def home_to_work(**links_extra):
-    links = pd.DataFrame({
-        "link_id": ["ring-1", "ring-2", "centre-1", "centre-2", "shortcut"],
-        "from_node": ["home", "ring", "home", "centre", "centre"],
-        "to_node": ["ring", "work", "centre", "work", "ring"],
-        "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
-        "capacity": [2000, 2000, 1500, 800, 1000],
-    })
-    demand = pytraf.Demand.from_table({"origin": ["home"], "destination": ["work"], "flow": [3000.0]})
+    links = pd.DataFrame(
+        {
+            "link_id": ["ring-1", "ring-2", "centre-1", "centre-2", "shortcut"],
+            "from_node": ["home", "ring", "home", "centre", "centre"],
+            "to_node": ["ring", "work", "centre", "work", "ring"],
+            "free_flow_time": [6.0, 6.0, 4.0, 4.0, 1.0],
+            "capacity": [2000, 2000, 1500, 800, 1000],
+        }
+    )
+    demand = pytraf.Demand.from_table(
+        {"origin": ["home"], "destination": ["work"], "flow": [3000.0]}
+    )
     return links, demand
 
 
@@ -38,16 +43,18 @@ def test_turn_dict_matches_the_table_form():
         ("ring-1", "ring-2"): 0.5,
         ("centre-1", "centre-2"): pytraf.Delay(free_flow=0.2, capacity=900, penalty=0.1),
     }
-    table = pd.DataFrame({
-        "from_link": ["centre-1", "ring-1", "centre-1"],
-        "to_link": ["shortcut", "ring-2", "centre-2"],
-        "banned": [True, False, False],
-        "penalty": [np.nan, 0.5, 0.1],
-        "delay_free_flow": [np.nan, np.nan, 0.2],
-        "delay_capacity": [np.nan, np.nan, 900.0],
-        "delay_b": [np.nan, np.nan, 0.15],
-        "delay_power": [np.nan, np.nan, 4.0],
-    })
+    table = pd.DataFrame(
+        {
+            "from_link": ["centre-1", "ring-1", "centre-1"],
+            "to_link": ["shortcut", "ring-2", "centre-2"],
+            "banned": [True, False, False],
+            "penalty": [np.nan, 0.5, 0.1],
+            "delay_free_flow": [np.nan, np.nan, 0.2],
+            "delay_capacity": [np.nan, np.nan, 900.0],
+            "delay_b": [np.nan, np.nan, 0.15],
+            "delay_power": [np.nan, np.nan, 4.0],
+        }
+    )
     a = pytraf.Network.from_tables(links, pairs).assign(demand, gap=1e-9)
     b = pytraf.Network.from_tables(links, table).assign(demand, gap=1e-9)
     np.testing.assert_array_equal(a.links.flow, b.links.flow)
@@ -71,7 +78,7 @@ def test_turn_dict_errors_are_clear():
         make({pair: pytraf.BANNED, "banned": [True]})
     with pytest.raises(ValueError, match="key must be"):
         make({3: pytraf.BANNED})
-    with pytest.raises(ValueError, match="not a .from_link, to_link. pair"):
+    with pytest.raises(ValueError, match=r"not a \(from_link, to_link\) pair"):
         make({("a", "b", "c"): pytraf.BANNED})
     for bad in (True, float("nan"), "ban", None, [1.0], float("inf")):
         with pytest.raises(ValueError, match=r"turns\[\('centre-1', 'shortcut'\)\]"):
@@ -93,11 +100,18 @@ def test_banned_and_delay_values():
     assert pickle.loads(pickle.dumps(pytraf.BANNED)) is pytraf.BANNED
     delay = pytraf.Delay(1.0, 10.0)
     assert (delay.b, delay.power, delay.penalty) == (0.15, 4.0, None)
-    with pytest.raises(Exception):
+    with pytest.raises(dataclasses.FrozenInstanceError):
         delay.b = 1.0
-    for kwargs in ({"free_flow": -1}, {"capacity": 0}, {"b": -0.1}, {"power": 0.5},
-                   {"penalty": -1}, {"free_flow": float("nan")}, {"capacity": True},
-                   {"free_flow": "1"}):
+    for kwargs in (
+        {"free_flow": -1},
+        {"capacity": 0},
+        {"b": -0.1},
+        {"power": 0.5},
+        {"penalty": -1},
+        {"free_flow": float("nan")},
+        {"capacity": True},
+        {"free_flow": "1"},
+    ):
         args = {"free_flow": 1.0, "capacity": 10.0, **kwargs}
         with pytest.raises(ValueError, match="Delay"):
             pytraf.Delay(**args)
@@ -108,10 +122,18 @@ def test_banned_and_delay_values():
 
 def test_scalars_apply_to_every_row():
     links, demand = home_to_work()
-    scalar = pytraf.Network.from_tables({
-        "link_id": links["link_id"], "from_node": links["from_node"], "to_node": links["to_node"],
-        "free_flow_time": links["free_flow_time"], "capacity": 1000.0, "b": 0.15, "power": 4,
-    }, nodes={"node_id": ["home", "ring", "centre", "work"], "is_centroid": False})
+    scalar = pytraf.Network.from_tables(
+        {
+            "link_id": links["link_id"],
+            "from_node": links["from_node"],
+            "to_node": links["to_node"],
+            "free_flow_time": links["free_flow_time"],
+            "capacity": 1000.0,
+            "b": 0.15,
+            "power": 4,
+        },
+        nodes={"node_id": ["home", "ring", "centre", "work"], "is_centroid": False},
+    )
     full = pytraf.Network.from_tables(links.assign(capacity=1000.0, b=0.15, power=4.0))
     np.testing.assert_array_equal(scalar.capacity, full.capacity)
     assert not scalar.is_centroid.any()
@@ -128,7 +150,9 @@ def test_scalars_apply_to_every_row():
 
 def test_id_columns_are_not_scalars():
     links, _ = home_to_work()
-    with pytest.raises(ValueError, match=r"links\['from_node'\] must be a column with one id per row"):
+    with pytest.raises(
+        ValueError, match=r"links\['from_node'\] must be a column with one id per row"
+    ):
         pytraf.Network.from_tables({**links.to_dict("list"), "from_node": "home"})
     with pytest.raises(ValueError, match=r"links\['link_id'\] must be a column"):
         pytraf.Network.from_tables({**links.to_dict("list"), "link_id": 1})
@@ -142,19 +166,27 @@ def test_id_columns_are_not_scalars():
 
 def test_wrong_lengths_name_the_table_the_column_and_both_lengths():
     links, _ = home_to_work()
-    with pytest.raises(ValueError, match=r"links\['capacity'\] has 3 entries, but links has 5 rows"):
+    with pytest.raises(
+        ValueError, match=r"links\['capacity'\] has 3 entries, but links has 5 rows"
+    ):
         pytraf.Network.from_tables({**links.to_dict("list"), "capacity": [1.0, 2.0, 3.0]})
     # one entry for five rows is an error, not a broadcast
-    with pytest.raises(ValueError, match=r"links\['capacity'\] has 1 entries, but links has 5 rows"):
+    with pytest.raises(
+        ValueError, match=r"links\['capacity'\] has 1 entries, but links has 5 rows"
+    ):
         pytraf.Network.from_tables({**links.to_dict("list"), "capacity": np.array([100.0])})
     with pytest.raises(ValueError, match=r"links\['to_node'\] has 4 entries, but links has 5 rows"):
         pytraf.Network.from_tables({**links.to_dict("list"), "to_node": ["a"] * 4})
     with pytest.raises(ValueError, match=r"turns\['penalty'\] has 2 entries, but turns has 1 rows"):
         pytraf.Network.from_tables(
-            links, {"from_link": ["ring-1"], "to_link": ["ring-2"], "penalty": [1.0, 2.0]})
-    with pytest.raises(ValueError, match=r"nodes\['is_centroid'\] has 1 entries, but nodes has 4 rows"):
+            links, {"from_link": ["ring-1"], "to_link": ["ring-2"], "penalty": [1.0, 2.0]}
+        )
+    with pytest.raises(
+        ValueError, match=r"nodes\['is_centroid'\] has 1 entries, but nodes has 4 rows"
+    ):
         pytraf.Network.from_tables(
-            links, nodes={"node_id": ["home", "ring", "centre", "work"], "is_centroid": [True]})
+            links, nodes={"node_id": ["home", "ring", "centre", "work"], "is_centroid": [True]}
+        )
     with pytest.raises(ValueError, match=r"trips\['flow'\] has 2 entries, but trips has 1 rows"):
         pytraf.Demand.from_table({"origin": ["a"], "destination": ["b"], "flow": [1.0, 2.0]})
     with pytest.raises(ValueError, match=r"links\['capacity'\]: cannot read 'wide' as float64"):
@@ -176,12 +208,22 @@ def test_paths_has_direct_arrays_that_match_arrays():
         np.testing.assert_array_equal(value, everything[key])
         assert not value.flags.writeable
         assert getattr(paths, key) is value  # cached
-    assert set(everything) == {"flow", "time", "origin", "destination", "links", "link_offsets", "class_index"}
+    assert set(everything) == {
+        "flow",
+        "time",
+        "origin",
+        "destination",
+        "links",
+        "link_offsets",
+        "class_index",
+    }
     assert len(paths) == len(paths.flow) == len(paths.to_pandas())
     assert paths.link_offsets[-1] == len(paths.links)
     assert set(paths.class_index.tolist()) == {0, 1}
     assert paths.flow.sum() == pytest.approx(6000.0)
-    assert paths.arrays("trucks")["class_index"].tolist() == [1] * len(paths.arrays("trucks")["flow"])
+    assert paths.arrays("trucks")["class_index"].tolist() == [1] * len(
+        paths.arrays("trucks")["flow"]
+    )
 
 
 # ------------------------------------------------------------ fetch_tntp
@@ -195,8 +237,12 @@ def upstream(tmp_path, monkeypatch):
     source.mkdir(parents=True)
     entry = {"folder": "Sioux-Falls"}
     sums = {}
-    for kind, file in (("net", "SiouxFalls_net.tntp"), ("trips", "SiouxFalls_trips.tntp"),
-                       ("flow", "SiouxFalls_flow.tntp"), ("node", "SiouxFalls_node.tntp")):
+    for kind, file in (
+        ("net", "SiouxFalls_net.tntp"),
+        ("trips", "SiouxFalls_trips.tntp"),
+        ("flow", "SiouxFalls_flow.tntp"),
+        ("node", "SiouxFalls_node.tntp"),
+    ):
         data = (SIOUX / file).read_bytes()
         (source / file).write_bytes(data)
         entry[kind] = file
@@ -222,10 +268,16 @@ def test_fetch_tntp_downloads_once_and_returns_the_data(upstream, tmp_path):
     assert data.nodes["node_id"].tolist() == list(range(24))
     assert set(data.nodes) == {"node_id", "x", "y"}
     assert "flows=76 links" in repr(data)
-    with pytest.raises(Exception):
+    with pytest.raises(dataclasses.FrozenInstanceError):
         data.name = "other"
     assert sorted(p.name for p in data.path.iterdir()) == sorted(
-        ["SiouxFalls_net.tntp", "SiouxFalls_trips.tntp", "SiouxFalls_flow.tntp", "SiouxFalls_node.tntp"])
+        [
+            "SiouxFalls_net.tntp",
+            "SiouxFalls_trips.tntp",
+            "SiouxFalls_flow.tntp",
+            "SiouxFalls_node.tntp",
+        ]
+    )
     for file in upstream.iterdir():  # now the files are cached: the source is not needed
         file.unlink()
     assert pytraf.fetch_tntp("Sioux", folder=folder).network.num_links == 76
@@ -249,7 +301,7 @@ def test_fetch_tntp_uses_pytraf_data_and_the_user_cache(upstream, tmp_path, monk
 def test_fetch_tntp_checks_the_checksum_and_leaves_nothing_broken(upstream, tmp_path):
     (upstream / "SiouxFalls_trips.tntp").write_bytes(b"tampered")
     folder = tmp_path / "cache"
-    with pytest.raises(ValueError, match="SiouxFalls_trips.tntp.*SHA-256"):
+    with pytest.raises(ValueError, match=r"SiouxFalls_trips\.tntp.*SHA-256"):
         pytraf.fetch_tntp("Sioux", folder=folder)
     names = sorted(p.name for p in (folder / "Sioux").iterdir())
     assert names == ["SiouxFalls_net.tntp"]  # no half-written or .part file
@@ -290,7 +342,7 @@ def test_fetch_tntp_interrupted_download_leaves_nothing(upstream, tmp_path, monk
 
 def test_fetch_tntp_says_so_when_offline(upstream, tmp_path, monkeypatch):
     monkeypatch.setattr(_tntp_data, "BASE", "http://127.0.0.1:9")
-    with pytest.raises(OSError, match="could not download.*offline"):
+    with pytest.raises(OSError, match=r"could not download.*offline"):
         pytraf.fetch_tntp("Sioux", folder=tmp_path / "cache", timeout=2)
 
 

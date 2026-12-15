@@ -49,18 +49,40 @@ NETWORKS = {
 SMALL = ["SiouxFalls", "Anaheim", "ChicagoSketch"]
 SMALL_GAPS = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8]
 LARGE_GAPS = [1e-2, 1e-3, 1e-4, 1e-5]
-REPEATS = {"SiouxFalls": 7, "Anaheim": 7, "ChicagoSketch": 5, "ChicagoRegional": 3, "Philadelphia": 3}
+REPEATS = {
+    "SiouxFalls": 7,
+    "Anaheim": 7,
+    "ChicagoSketch": 5,
+    "ChicagoRegional": 3,
+    "Philadelphia": 3,
+}
 # The two gaps of the solve-time table.
-HEADLINE = {n: [1e-4, 1e-6] for n in SMALL} | {n: [1e-4, 1e-5] for n in ("ChicagoRegional", "Philadelphia")}
+HEADLINE = {n: [1e-4, 1e-6] for n in SMALL} | {
+    n: [1e-4, 1e-5] for n in ("ChicagoRegional", "Philadelphia")
+}
 THREADS = [1, 2, 4, 8, 16]
 MAX_ITER = 5000
 ORDERS = ["fixed", "alternate", "largest_gap", "largest_demand", "smallest_demand"]
 WARM_GAPS = [1e-4, 1e-5, 1e-7]
 # The cases of the solve-time table and chart, in page order.
-HEADLINE_ROWS = [("SiouxFalls", 1e-4), ("SiouxFalls", 1e-6), ("Anaheim", 1e-4), ("Anaheim", 1e-6),
-                 ("ChicagoSketch", 1e-4), ("ChicagoSketch", 1e-6), ("ChicagoRegional", 1e-3),
-                 ("ChicagoRegional", 1e-4), ("ChicagoRegional", 1e-5), ("Philadelphia", 1e-4)]
-ACCURACY_GAP = {"SiouxFalls": 1e-10, "Anaheim": 1e-10, "ChicagoSketch": 1e-8, "ChicagoRegional": 1e-5}
+HEADLINE_ROWS = [
+    ("SiouxFalls", 1e-4),
+    ("SiouxFalls", 1e-6),
+    ("Anaheim", 1e-4),
+    ("Anaheim", 1e-6),
+    ("ChicagoSketch", 1e-4),
+    ("ChicagoSketch", 1e-6),
+    ("ChicagoRegional", 1e-3),
+    ("ChicagoRegional", 1e-4),
+    ("ChicagoRegional", 1e-5),
+    ("Philadelphia", 1e-4),
+]
+ACCURACY_GAP = {
+    "SiouxFalls": 1e-10,
+    "Anaheim": 1e-10,
+    "ChicagoSketch": 1e-8,
+    "ChicagoRegional": 1e-5,
+}
 
 
 # ---------------------------------------------------------------- reading TNTP files
@@ -107,7 +129,7 @@ def read_flows(name):
 
 def read_nodes(name):
     lines = (TNTP / name / f"{name}_node.tntp").read_text().splitlines()[1:]
-    rows = [l.split() for l in lines if l.strip()]
+    rows = [line.split() for line in lines if line.strip()]
     return {int(r[0]): (float(r[1]), float(r[2])) for r in rows}
 
 
@@ -134,8 +156,14 @@ def machine_info():
         import pytraf
 
         version = pytraf.__version__
-    except ImportError:  # `write` and `render` do not need the package; take the version from the workspace
-        version = re.search(r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"', (ROOT / "Cargo.toml").read_text(), re.DOTALL).group(1)
+    except (
+        ImportError
+    ):  # `write` and `render` do not need the package; take the version from the workspace
+        version = re.search(
+            r'\[workspace\.package\][^\[]*?version\s*=\s*"([^"]+)"',
+            (ROOT / "Cargo.toml").read_text(),
+            re.DOTALL,
+        ).group(1)
 
     return {
         "cpu": _first(r"model name\s*:\s*(.+)", cpuinfo),
@@ -177,11 +205,22 @@ def case_solve(spec):
         # its idle clock speed: up to 20 ms. For solves of milliseconds that is most of the time, so one
         # untimed solve (gap 1e-2) comes first; it is recorded.
         t = time.perf_counter()
-        net.assign(q, gap=1e-2, max_iter=MAX_ITER, threads=spec.get("threads"), chunk_size=spec.get("chunk_size", 0))
+        net.assign(
+            q,
+            gap=1e-2,
+            max_iter=MAX_ITER,
+            threads=spec.get("threads"),
+            chunk_size=spec.get("chunk_size", 0),
+        )
         warmup_s = time.perf_counter() - t
     t = time.perf_counter()
-    r = net.assign(q, gap=spec["gap"], max_iter=MAX_ITER, threads=spec.get("threads"),
-                   chunk_size=spec.get("chunk_size", 0))
+    r = net.assign(
+        q,
+        gap=spec["gap"],
+        max_iter=MAX_ITER,
+        threads=spec.get("threads"),
+        chunk_size=spec.get("chunk_size", 0),
+    )
     seconds = time.perf_counter() - t
     d = r.diagnostics
     out = {
@@ -291,8 +330,10 @@ def case_warm(spec):
     base, base_s = solve()
     vol = np.asarray(base.links.volume)
     # Only links between ordinary nodes: closing a zone's connector just strands the zone.
-    ordinary = [l for l in range(nl) if not centroid[n["from"][l] - 1] and not centroid[n["to"][l] - 1]]
-    by_flow = sorted(ordinary, key=lambda l: -vol[l])
+    ordinary = [
+        i for i in range(nl) if not centroid[n["from"][i] - 1] and not centroid[n["to"][i] - 1]
+    ]
+    by_flow = sorted(ordinary, key=lambda i: -vol[i])
 
     def closed(links):
         k = open_.copy()
@@ -321,24 +362,33 @@ def case_warm(spec):
             warm, s = solve(keep, cap, factor, base=base)
             warm_t.append(s)
         total = float(fl.sum()) * factor
-        rows.append({
-            "change": label,
-            "cold_sweeps": int(cold.iterations),
-            "warm_sweeps": int(warm.iterations),
-            "cold_s": cold_t,
-            "warm_s": warm_t,
-            "reassigned_pct": 100 * warm.diagnostics.warm_start.reassigned_flow / total,
-            "unrouted_pct": 100 * cold.unrouted.flow / total,
-            "objective_rel_diff": abs(warm.diagnostics.objective / cold.diagnostics.objective - 1),
-            "max_flow_diff": float(np.abs(np.asarray(cold.links.volume) - np.asarray(warm.links.volume)).max()),
-            "both_converged": bool(cold.converged and warm.converged),
-        })
+        rows.append(
+            {
+                "change": label,
+                "cold_sweeps": int(cold.iterations),
+                "warm_sweeps": int(warm.iterations),
+                "cold_s": cold_t,
+                "warm_s": warm_t,
+                "reassigned_pct": 100 * warm.diagnostics.warm_start.reassigned_flow / total,
+                "unrouted_pct": 100 * cold.unrouted.flow / total,
+                "objective_rel_diff": abs(
+                    warm.diagnostics.objective / cold.diagnostics.objective - 1
+                ),
+                "max_flow_diff": float(
+                    np.abs(np.asarray(cold.links.volume) - np.asarray(warm.links.volume)).max()
+                ),
+                "both_converged": bool(cold.converged and warm.converged),
+            }
+        )
     return {"base_sweeps": int(base.iterations), "base_s": base_s, "rows": rows}
 
 
 def case_order(spec):
     _pytraf, net, q, _ = _load(spec["network"])
-    out = {o: [int(net.assign(q, gap=spec["gap"], max_iter=MAX_ITER, order=o).iterations)] for o in ORDERS}
+    out = {
+        o: [int(net.assign(q, gap=spec["gap"], max_iter=MAX_ITER, order=o).iterations)]
+        for o in ORDERS
+    }
     out["shuffle"] = [
         int(net.assign(q, gap=spec["gap"], max_iter=MAX_ITER, order="shuffle", seed=s).iterations)
         for s in range(5)
@@ -403,7 +453,11 @@ def run_case(spec, force=False, timed=True):
         ru0 = resource.getrusage(resource.RUSAGE_CHILDREN)
         t0 = time.time()
         if spec["kind"] == "aequilibrae":  # a separate interpreter, with AequilibraE installed
-            command = [AEQ["python"], str(Path(__file__).resolve().parent / "aequilibrae_case.py"), json.dumps(spec)]
+            command = [
+                AEQ["python"],
+                str(Path(__file__).resolve().parent / "aequilibrae_case.py"),
+                json.dumps(spec),
+            ]
         else:
             command = [sys.executable, str(Path(__file__).resolve()), "case", json.dumps(spec)]
         proc = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -415,13 +469,27 @@ def run_case(spec, force=False, timed=True):
         mine = (ru1.ru_utime - ru0.ru_utime) + (ru1.ru_stime - ru0.ru_stime)
         foreign = max((b1 - b0) / CLK - mine, 0.0) / max(wall, 1e-9)  # average cores used by others
         result = json.loads(proc.stdout.strip().splitlines()[-1])
-        record = {"spec": spec, "busy_before": busy_before, "load_before": load_before, "load_after": load1(),
-                  "foreign_cores": round(foreign, 3), "attempt": attempt, "started": int(t0), "result": result}
+        record = {
+            "spec": spec,
+            "busy_before": busy_before,
+            "load_before": load_before,
+            "load_after": load1(),
+            "foreign_cores": round(foreign, 3),
+            "attempt": attempt,
+            "started": int(t0),
+            "result": result,
+        }
         flagged = timed and foreign > FOREIGN_MAX
-        summary = (f"{result['seconds']:.2f}s {result['sweeps']} sweeps gap {result['gap']:.1e}"
-                   if "seconds" in result else "ok")
-        print(f"[{time.strftime('%H:%M:%S')}] idle-before {1 - (busy_before or 0):.3f} foreign {foreign:.2f} cores "
-              f"{key_of(spec)}: {summary}{'  DISTURBED, redoing' if flagged else ''}", flush=True)
+        summary = (
+            f"{result['seconds']:.2f}s {result['sweeps']} sweeps gap {result['gap']:.1e}"
+            if "seconds" in result
+            else "ok"
+        )
+        print(
+            f"[{time.strftime('%H:%M:%S')}] idle-before {1 - (busy_before or 0):.3f} foreign {foreign:.2f} cores "
+            f"{key_of(spec)}: {summary}{'  DISTURBED, redoing' if flagged else ''}",
+            flush=True,
+        )
         if not flagged or attempt == 3:
             record["disturbed"] = bool(flagged)
             path.write_text(json.dumps(record))
@@ -431,8 +499,18 @@ def run_case(spec, force=False, timed=True):
 def solve_specs(name):
     gaps = SMALL_GAPS if name in SMALL else LARGE_GAPS
     extra = {"warmup": True} if name in SMALL else {}
-    return [{"kind": "solve", "network": name, "gap": gap, "rep": rep, "keep_sweeps": gap == gaps[-1] and rep == 0, **extra}
-            for gap in gaps for rep in range(REPEATS[name])]
+    return [
+        {
+            "kind": "solve",
+            "network": name,
+            "gap": gap,
+            "rep": rep,
+            "keep_sweeps": gap == gaps[-1] and rep == 0,
+            **extra,
+        }
+        for gap in gaps
+        for rep in range(REPEATS[name])
+    ]
 
 
 def stage_specs(stage, networks):
@@ -440,28 +518,60 @@ def stage_specs(stage, networks):
     if stage == "convergence":
         return [s for n in names for s in solve_specs(n)]
     if stage == "accuracy":
-        return [{"kind": "accuracy", "network": n, "gap": g} for n, g in ACCURACY_GAP.items() if n in names]
+        return [
+            {"kind": "accuracy", "network": n, "gap": g}
+            for n, g in ACCURACY_GAP.items()
+            if n in names
+        ]
     if stage == "warm":
-        return [{"kind": "warm", "network": "ChicagoSketch", "gap": g, "repeats": 3} for g in WARM_GAPS]
+        return [
+            {"kind": "warm", "network": "ChicagoSketch", "gap": g, "repeats": 3} for g in WARM_GAPS
+        ]
     if stage == "threads":
         out = []
         for net, gap, reps in (("ChicagoSketch", 1e-6, 5), ("ChicagoRegional", 1e-3, 2)):
             if net in names:
                 extra = {"warmup": True} if net in SMALL else {}
-                out += [{"kind": "solve", "network": net, "gap": gap, "threads": t, "rep": r, **extra}
-                        for t in THREADS for r in range(reps)]
+                out += [
+                    {"kind": "solve", "network": net, "gap": gap, "threads": t, "rep": r, **extra}
+                    for t in THREADS
+                    for r in range(reps)
+                ]
         return out
     if stage == "order":
         return [{"kind": "order", "network": n, "gap": 1e-6} for n in SMALL]
     if stage == "chunks":
-        out = [{"kind": "solve", "network": "ChicagoRegional", "gap": 1e-3, "chunk_size": c, "rep": 0}
-               for c in (1, 16, 64, 0)]
-        return out + [{"kind": "solve", "network": "SiouxFalls", "gap": 1e-6, "chunk_size": c, "rep": r, "warmup": True}
-                      for c in (0, 1, 16) for r in range(3)]
+        out = [
+            {"kind": "solve", "network": "ChicagoRegional", "gap": 1e-3, "chunk_size": c, "rep": 0}
+            for c in (1, 16, 64, 0)
+        ]
+        return out + [
+            {
+                "kind": "solve",
+                "network": "SiouxFalls",
+                "gap": 1e-6,
+                "chunk_size": c,
+                "rep": r,
+                "warmup": True,
+            }
+            for c in (0, 1, 16)
+            for r in range(3)
+        ]
     if stage == "aequilibrae":
         # The cases of the comparison; AequilibraE runs 3 times (Regional at 1e-5: 1 to 3 as time allows).
-        return [{"kind": "aequilibrae", "network": n, "gap": g, "cores": os.cpu_count(), "rep": r,
-                 "tntp": AEQ["tntp"]} for n, g in HEADLINE_ROWS if n != "Philadelphia" for r in range(3)]
+        return [
+            {
+                "kind": "aequilibrae",
+                "network": n,
+                "gap": g,
+                "cores": os.cpu_count(),
+                "rep": r,
+                "tntp": AEQ["tntp"],
+            }
+            for n, g in HEADLINE_ROWS
+            if n != "Philadelphia"
+            for r in range(3)
+        ]
     sys.exit(f"unknown stage {stage}")
 
 
@@ -483,8 +593,13 @@ def drift(times):
 
 def time_stats(results):
     times = [r["seconds"] for r in results]
-    return {"times_s": [round(t, 4) for t in times], "median_s": round(statistics.median(times), 4),
-            "min_s": round(min(times), 4), "max_s": round(max(times), 4), "drift": drift(times)}
+    return {
+        "times_s": [round(t, 4) for t in times],
+        "median_s": round(statistics.median(times), 4),
+        "min_s": round(min(times), 4),
+        "max_s": round(max(times), 4),
+        "drift": drift(times),
+    }
 
 
 def write_json(name, obj):
@@ -533,7 +648,10 @@ def cached(spec):
 
 def solve_specs_for(name, gap):
     extra = {"warmup": True} if name in SMALL else {}
-    return [{"kind": "solve", "network": name, "gap": gap, "rep": r, **extra} for r in range(REPEATS[name])]
+    return [
+        {"kind": "solve", "network": name, "gap": gap, "rep": r, **extra}
+        for r in range(REPEATS[name])
+    ]
 
 
 def write_all():
@@ -553,15 +671,30 @@ def write_all():
             res = [r["result"] for r in recs]
             if "sweep_gaps" in res[0]:
                 sweeps = res[0]["sweep_gaps"]
-            ladder.append({"target": gap, "sweeps": res[0]["sweeps"], "gap": max(r["gap"] for r in res),
-                           "paths": res[0]["paths"]})
+            ladder.append(
+                {
+                    "target": gap,
+                    "sweeps": res[0]["sweeps"],
+                    "gap": max(r["gap"] for r in res),
+                    "paths": res[0]["paths"],
+                }
+            )
         if len(ladder) < len(gaps) or sweeps is None:
             print(f"convergence: {name} incomplete ({len(ladder)}/{len(gaps)} targets), skipped")
             continue
         n = read_net(name)
-        nets.append({"id": name, "name": title, "zones": n["zones"], "nodes": n["nodes"],
-                     "links": len(n["from"]), "od_pairs": od_pairs(name), "ladder": ladder,
-                     "sweep_gaps": [float(f"{g:.3g}") for g in sweeps]})
+        nets.append(
+            {
+                "id": name,
+                "name": title,
+                "zones": n["zones"],
+                "nodes": n["nodes"],
+                "links": len(n["from"]),
+                "od_pairs": od_pairs(name),
+                "ladder": ladder,
+                "sweep_gaps": [float(f"{g:.3g}") for g in sweeps],
+            }
+        )
     if nets:
         write_json("convergence.json", {"meta": m, "networks": nets})
     # ---- solve times, both solvers
@@ -572,30 +705,75 @@ def write_all():
         if all(trusted(r) for r in recs):
             res = [r["result"] for r in recs]
             t = time_stats(res)
-            py = {"median_s": t["median_s"], "min_s": t["min_s"], "max_s": t["max_s"], "repeats": len(res),
-                  "peak_rss_mb": round(max(r["peak_rss_mb"] for r in res), 1)}
+            py = {
+                "median_s": t["median_s"],
+                "min_s": t["min_s"],
+                "max_s": t["max_s"],
+                "repeats": len(res),
+                "peak_rss_mb": round(max(r["peak_rss_mb"] for r in res), 1),
+            }
             used_cache = True
         else:
             py = dict(legacy["solve"][name][gkey(gaps)])
             py.setdefault("peak_rss_mb", None)
             py["repeats"] = None
-        sw = cached({"kind": "solve", "network": name, "gap": gaps, "rep": 0, **({"warmup": True} if name in SMALL else {})})
+        sw = cached(
+            {
+                "kind": "solve",
+                "network": name,
+                "gap": gaps,
+                "rep": 0,
+                **({"warmup": True} if name in SMALL else {}),
+            }
+        )
         py["sweeps"] = sw["sweeps"] if sw else None
         row["pytraf"] = py
         aeq = legacy["aequilibrae"].get(name, {}).get(gkey(gaps))
-        arecs = [cached_record({"kind": "aequilibrae", "network": name, "gap": gaps, "cores": os.cpu_count(), "rep": r})
-                 for r in range(3)] if name != "Philadelphia" else []
+        arecs = (
+            [
+                cached_record(
+                    {
+                        "kind": "aequilibrae",
+                        "network": name,
+                        "gap": gaps,
+                        "cores": os.cpu_count(),
+                        "rep": r,
+                    }
+                )
+                for r in range(3)
+            ]
+            if name != "Philadelphia"
+            else []
+        )
         if arecs and all(trusted(r) for r in arecs):
             ares = [r["result"] for r in arecs]
-            aeq = {**{k: v for k, v in time_stats(ares).items() if k in ("median_s", "min_s", "max_s")},
-                   "iterations": ares[0]["sweeps"], "repeats": len(ares), "version": ares[0].get("version")}
+            aeq = {
+                **{
+                    k: v for k, v in time_stats(ares).items() if k in ("median_s", "min_s", "max_s")
+                },
+                "iterations": ares[0]["sweeps"],
+                "repeats": len(ares),
+                "version": ares[0].get("version"),
+            }
         row["aequilibrae"] = aeq
         rows.append(row)
     if used_cache:
         timing_meta = m
-        print("solve: clean timings from the cache (cases without one still use legacy_timings.json)")
-    write_json("solve.json", {"meta": {**timing_meta, "source": "legacy_timings.json" if not used_cache else "benchmarks/_cache"},
-                              "note": legacy["source"], "repeats": legacy["repeats"], "rows": rows})
+        print(
+            "solve: clean timings from the cache (cases without one still use legacy_timings.json)"
+        )
+    write_json(
+        "solve.json",
+        {
+            "meta": {
+                **timing_meta,
+                "source": "legacy_timings.json" if not used_cache else "benchmarks/_cache",
+            },
+            "note": legacy["source"],
+            "repeats": legacy["repeats"],
+            "rows": rows,
+        },
+    )
     ph = legacy["phases"]
     write_json("phases.json", {"meta": legacy["machine"], "note": legacy["source"], **ph})
     # ---- accuracy
@@ -611,7 +789,11 @@ def write_all():
     for gap in WARM_GAPS:
         r = cached({"kind": "warm", "network": "ChicagoSketch", "gap": gap, "repeats": 3})
         if r:
-            clean = trusted(cached_record({"kind": "warm", "network": "ChicagoSketch", "gap": gap, "repeats": 3}))
+            clean = trusted(
+                cached_record(
+                    {"kind": "warm", "network": "ChicagoSketch", "gap": gap, "repeats": 3}
+                )
+            )
             rws = []
             for x in r["rows"]:
                 y = {k: v for k, v in x.items() if k not in ("cold_s", "warm_s")}
@@ -627,12 +809,26 @@ def write_all():
         rows_ = []
         for t in THREADS:
             extra = {"warmup": True} if net in SMALL else {}
-            recs = [cached_record({"kind": "solve", "network": net, "gap": gap, "threads": t, "rep": r, **extra}) for r in range(reps)]
+            recs = [
+                cached_record(
+                    {"kind": "solve", "network": net, "gap": gap, "threads": t, "rep": r, **extra}
+                )
+                for r in range(reps)
+            ]
             if all(trusted(r) for r in recs):
                 res = [r["result"] for r in recs]
-                rows_.append({"threads": t, **time_stats(res), "sweeps": res[0]["sweeps"], "phases": res[0]["phases"]})
+                rows_.append(
+                    {
+                        "threads": t,
+                        **time_stats(res),
+                        "sweeps": res[0]["sweeps"],
+                        "phases": res[0]["phases"],
+                    }
+                )
         if rows_:
-            th.append({"id": net, "name": NETWORKS[net], "gap": gap, "repeats": reps, "rows": rows_})
+            th.append(
+                {"id": net, "name": NETWORKS[net], "gap": gap, "repeats": reps, "rows": rows_}
+            )
     if th:
         write_json("threads.json", {"meta": m, "networks": th})
     # ---- origin order (sweeps)
@@ -646,21 +842,47 @@ def write_all():
     # ---- chunk size: sweeps on Sioux Falls from the cache; the Regional timings from legacy unless clean
     rows_ = []
     for c in (1, 16, 64, 0):
-        rec = cached_record({"kind": "solve", "network": "ChicagoRegional", "gap": 1e-3, "chunk_size": c, "rep": 0})
+        rec = cached_record(
+            {"kind": "solve", "network": "ChicagoRegional", "gap": 1e-3, "chunk_size": c, "rep": 0}
+        )
         if trusted(rec):
             r = rec["result"]
-            rows_.append({"chunk_size": c, "seconds": round(r["seconds"], 2), "sweeps": r["sweeps"],
-                          "phases": {k: r["phases"][k] for k in ("shortest_paths", "flow_updates")}})
+            rows_.append(
+                {
+                    "chunk_size": c,
+                    "seconds": round(r["seconds"], 2),
+                    "sweeps": r["sweeps"],
+                    "phases": {k: r["phases"][k] for k in ("shortest_paths", "flow_updates")},
+                }
+            )
     chunk_meta = m if rows_ else legacy["machine"]
     if not rows_:
         rows_ = legacy["chunks"]
     sf = []
     for c in (0, 1, 16):
-        r = cached({"kind": "solve", "network": "SiouxFalls", "gap": 1e-6, "chunk_size": c, "rep": 0, "warmup": True})
+        r = cached(
+            {
+                "kind": "solve",
+                "network": "SiouxFalls",
+                "gap": 1e-6,
+                "chunk_size": c,
+                "rep": 0,
+                "warmup": True,
+            }
+        )
         if r:
             sf.append({"chunk_size": c, "sweeps": r["sweeps"]})
-    write_json("chunks.json", {"meta": chunk_meta, "network": "Chicago Regional", "gap": 1e-3, "note": legacy["chunks_note"],
-                               "rows": rows_, "sioux_falls": sf})
+    write_json(
+        "chunks.json",
+        {
+            "meta": chunk_meta,
+            "network": "Chicago Regional",
+            "gap": 1e-3,
+            "note": legacy["chunks_note"],
+            "rows": rows_,
+            "sioux_falls": sf,
+        },
+    )
 
 
 def build_map():
@@ -677,26 +899,44 @@ def build_map():
     scale = 1000.0 / max(sx.max(), sy.max())
     px, py = np.round(sx * scale, 1), np.round(sy * scale, 1)
     keep = vol > 0.5
-    write_json("map.json", {
-        "meta": meta(), "network": "Chicago Sketch", "gap": float(r.relative_gap),
-        "width": float(px.max()), "height": float(py.max()),
-        "x": px.tolist(), "y": py.tolist(),
-        "from": (n["from"][keep] - 1).tolist(), "to": (n["to"][keep] - 1).tolist(),
-        "flow": np.round(vol[keep]).astype(int).tolist(),
-        "capacity": np.round(n["capacity"][keep]).astype(int).tolist(),
-        "links_total": len(vol), "links_drawn": int(keep.sum()),
-    })
+    write_json(
+        "map.json",
+        {
+            "meta": meta(),
+            "network": "Chicago Sketch",
+            "gap": float(r.relative_gap),
+            "width": float(px.max()),
+            "height": float(py.max()),
+            "x": px.tolist(),
+            "y": py.tolist(),
+            "from": (n["from"][keep] - 1).tolist(),
+            "to": (n["to"][keep] - 1).tolist(),
+            "flow": np.round(vol[keep]).astype(int).tolist(),
+            "capacity": np.round(n["capacity"][keep]).astype(int).tolist(),
+            "links_total": len(vol),
+            "links_drawn": int(keep.sum()),
+        },
+    )
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     runp = sub.add_parser("run")
     runp.add_argument("stages", nargs="+", choices=STAGES)
-    runp.add_argument("--networks", nargs="*", help="only these networks (convergence, accuracy, threads)")
+    runp.add_argument(
+        "--networks", nargs="*", help="only these networks (convergence, accuracy, threads)"
+    )
     runp.add_argument("--force", action="store_true", help="rerun cases that are cached")
-    runp.add_argument("--python", help="interpreter of a separate venv with AequilibraE (stage aequilibrae)")
-    runp.add_argument("--tntp-copy", help="copy of data/tntp for AequilibraE, which writes cache files beside the data")
+    runp.add_argument(
+        "--python", help="interpreter of a separate venv with AequilibraE (stage aequilibrae)"
+    )
+    runp.add_argument(
+        "--tntp-copy",
+        help="copy of data/tntp for AequilibraE, which writes cache files beside the data",
+    )
     sub.add_parser("write")
     sub.add_parser("map")
     sub.add_parser("list")
@@ -709,12 +949,18 @@ def main():
     elif args.cmd == "run":
         load = load1()
         if load > 1.0:
-            print(f"WARNING: load average {load:.1f}. Timings need a quiet machine; each case waits for it to be idle "
-                  "and is redone if other programs used the CPU, but close other programs first.", flush=True)
+            print(
+                f"WARNING: load average {load:.1f}. Timings need a quiet machine; each case waits for it to be idle "
+                "and is redone if other programs used the CPU, but close other programs first.",
+                flush=True,
+            )
         if "aequilibrae" in args.stages:
             if not (args.python and args.tntp_copy):
-                sys.exit("stage aequilibrae needs --python and --tntp-copy (see benchmarks/aequilibrae_case.py)")
+                sys.exit(
+                    "stage aequilibrae needs --python and --tntp-copy (see benchmarks/aequilibrae_case.py)"
+                )
             import shutil
+
             AEQ.update(python=args.python, tntp=str(Path(args.tntp_copy).resolve()))
             if not Path(args.tntp_copy).exists():
                 shutil.copytree(TNTP, args.tntp_copy)

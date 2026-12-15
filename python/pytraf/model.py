@@ -7,7 +7,7 @@ ids to positions, which is all the Rust extension knows, and the results transla
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -23,7 +23,7 @@ __all__ = ["Demand", "Network", "TrafficClass", "assign"]
 
 def _column(
     table: Any, name: str, dtype: Any, rows: int, what: str, *, required: bool = True
-) -> Optional[np.ndarray]:
+) -> np.ndarray | None:
     """One value column of a DataFrame or mapping as a contiguous numpy array of `dtype`, with
     `rows` entries. A scalar applies to every row; any other length is an error that names
     the table (`what`), the column and both lengths. A length-1 array is not a scalar."""
@@ -54,7 +54,7 @@ def _same_rows(where: str, length: int, rows: int, what: str) -> None:
         raise ValueError(f"{where} has {length} entries, but {what} has {rows} rows")
 
 
-def _id_column(table: Any, name: str, what: str, *, required: bool = True) -> Optional[np.ndarray]:
+def _id_column(table: Any, name: str, what: str, *, required: bool = True) -> np.ndarray | None:
     """One column of ids; see `as_ids`. If there is no such column but a level of the table's
     pandas index has that name, the level is used. If both exist they must hold the same ids.
     An id column is never a scalar: it needs one id per row."""
@@ -95,7 +95,7 @@ class _Keyed:
         self.values = _frozen(values)
 
 
-def _keyed(spec: Any, dtype: Any, what: str, pairs: bool = False) -> Optional[_Keyed]:
+def _keyed(spec: Any, dtype: Any, what: str, pairs: bool = False) -> _Keyed | None:
     """Reads a Series, a dict or an array-like of per-link (or per-turn) values."""
     if spec is None:
         return None
@@ -129,13 +129,13 @@ def _keyed(spec: Any, dtype: Any, what: str, pairs: bool = False) -> Optional[_K
 
 
 def _per_position(
-    given: Optional[_Keyed],
+    given: _Keyed | None,
     positions: Any,
     size: int,
     default: Any,
     dtype: Any,
     what: str,
-) -> Optional[NDArray[Any]]:
+) -> NDArray[Any] | None:
     """Values for every link (or turn) in network order. `positions` maps the keys to
     positions; links left out of a keyed input get `default`."""
     if given is None:
@@ -195,7 +195,7 @@ class Network:
         link_ids: NDArray[Any],
         node_ids: NDArray[Any],
         explicit: bool,
-        gmns_link_ids: Optional[NDArray[Any]] = None,
+        gmns_link_ids: NDArray[Any] | None = None,
     ) -> Network:
         self = object.__new__(cls)
         self._raw = raw
@@ -218,9 +218,9 @@ class Network:
     @staticmethod
     def from_tables(
         links: Any,
-        turns: Optional[Any] = None,
+        turns: Any | None = None,
         *,
-        nodes: Optional[Any] = None,
+        nodes: Any | None = None,
         allow_u_turns: bool = False,
     ) -> Network:
         """Builds a network from flat tables (pandas DataFrames or dicts of arrays).
@@ -281,7 +281,9 @@ class Network:
             source = "the network"
         else:
             node_ids = _id_column(nodes, "node_id", "nodes")
-            centroid = _column(nodes, "is_centroid", np.bool_, len(node_ids), "nodes", required=False)
+            centroid = _column(
+                nodes, "is_centroid", np.bool_, len(node_ids), "nodes", required=False
+            )
             source = "`nodes`"
         node_lookup = Lookup(node_ids, "node")
         from_pos = node_lookup.resolve(from_ids, "links['from_node']", "node", source)
@@ -301,9 +303,14 @@ class Network:
                 "from_link": link_lookup.resolve(from_link, "turns['from_link']", "link"),
                 "to_link": link_lookup.resolve(to_link, "turns['to_link']", "link"),
             }
-            for name, dtype in [("banned", np.bool_), ("penalty", np.float64),
-                                ("delay_free_flow", np.float64), ("delay_capacity", np.float64),
-                                ("delay_b", np.float64), ("delay_power", np.float64)]:
+            for name, dtype in [
+                ("banned", np.bool_),
+                ("penalty", np.float64),
+                ("delay_free_flow", np.float64),
+                ("delay_capacity", np.float64),
+                ("delay_b", np.float64),
+                ("delay_power", np.float64),
+            ]:
                 column = _column(turns, name, dtype, m, "turns", required=False)
                 if column is not None:
                     turn_arrays[name] = column
@@ -340,8 +347,8 @@ class Network:
     @staticmethod
     def from_gmns(
         path: str,
-        length_unit: Optional[str] = None,
-        speed_unit: Optional[str] = None,
+        length_unit: str | None = None,
+        speed_unit: str | None = None,
         zone_nodes_are_centroids: bool = False,
     ) -> Network:
         """Reads a GMNS dataset directory (``node.csv``, ``link.csv``, optional
@@ -358,7 +365,9 @@ class Network:
         movement table restricts an inbound link only if it lists a movement for it.
         With ``zone_nodes_are_centroids`` zone nodes cannot be passed through.
         """
-        raw = _pytraf._Network.from_gmns(str(path), length_unit, speed_unit, zone_nodes_are_centroids)
+        raw = _pytraf._Network.from_gmns(
+            str(path), length_unit, speed_unit, zone_nodes_are_centroids
+        )
         file_ids = np.array(raw.link_ids, dtype=str)
         reverse = np.array(raw.is_reverse_copy, dtype=bool)
         link_ids = file_ids.copy()
@@ -389,7 +398,7 @@ class Network:
         return self._node_ids
 
     @property
-    def gmns_link_ids(self) -> Optional[NDArray[Any]]:
+    def gmns_link_ids(self) -> NDArray[Any] | None:
         """For GMNS networks: the ``link_id`` in the file for every link (an undirected
         link's two copies share one). ``None`` for other networks."""
         return self._gmns_link_ids
@@ -419,29 +428,29 @@ class Network:
         """Per node: True if paths may only start or end there."""
         return self._raw.is_centroid
 
-    def link_nodes(self) -> Tuple[NDArray[Any], NDArray[Any]]:
+    def link_nodes(self) -> tuple[NDArray[Any], NDArray[Any]]:
         """Returns the from-node id and to-node id of every link, in link order."""
         return self._node_ids[self._from], self._node_ids[self._to]
 
-    def turn_links(self) -> Tuple[NDArray[Any], NDArray[Any]]:
+    def turn_links(self) -> tuple[NDArray[Any], NDArray[Any]]:
         """Returns the incoming and outgoing link id of every turn, in turn order."""
         from_link, to_link = self._raw.turn_links()
         return self._link_ids[from_link], self._link_ids[to_link]
 
     def assign(
         self,
-        classes: Union[Demand, TrafficClass, Sequence[Union[Demand, TrafficClass]]],
+        classes: Demand | TrafficClass | Sequence[Demand | TrafficClass],
         *,
         gap: float = 1e-6,
         max_iter: int = 200,
-        order: Union[Order, str] = Order.FIXED,
+        order: Order | str = Order.FIXED,
         seed: int = 0,
         chunk_size: int = 0,
-        threads: Optional[int] = None,
-        link_preload: Optional[Any] = None,
-        turn_preload: Optional[Any] = None,
-        unreachable: Union[Unreachable, str] = Unreachable.ERROR,
-        warm_start: Optional[AssignResult] = None,
+        threads: int | None = None,
+        link_preload: Any | None = None,
+        turn_preload: Any | None = None,
+        unreachable: Unreachable | str = Unreachable.ERROR,
+        warm_start: AssignResult | None = None,
     ) -> AssignResult:
         """Finds the user equilibrium on this network by path-based gradient projection.
 
@@ -464,21 +473,21 @@ class Network:
 
     # ------------------------------------------------------------ internals
 
-    def _turn_positions(self, keys: Tuple[NDArray[Any], NDArray[Any]], what: str) -> NDArray[np.int64]:
+    def _turn_positions(
+        self, keys: tuple[NDArray[Any], NDArray[Any]], what: str
+    ) -> NDArray[np.int64]:
         """The turn id of each (from_link, to_link) pair of ids."""
         from_link = self._links.resolve(keys[0], f"{what} from_link", "link")
         to_link = self._links.resolve(keys[1], f"{what} to_link", "link")
         wanted = from_link * max(self.num_links, 1) + to_link
         at = np.minimum(np.searchsorted(self._turn_keys, wanted), max(len(self._turn_keys) - 1, 0))
-        hit = (
-            self._turn_keys[at] == wanted if len(self._turn_keys) else np.zeros(len(wanted), bool)
-        )
+        hit = self._turn_keys[at] == wanted if len(self._turn_keys) else np.zeros(len(wanted), bool)
         if not hit.all():
             bad = [(a, b) for a, b in zip(keys[0][~hit].tolist(), keys[1][~hit].tolist())]
             raise ValueError(f"{what}: not an allowed turn: {show(bad)}")
         return self._turn_order[at]
 
-    def _node_labels(self) -> List[Any]:
+    def _node_labels(self) -> list[Any]:
         """The node ids as a list, for error messages."""
         if self._node_list is None:
             self._node_list = self._node_ids.tolist()
@@ -511,7 +520,9 @@ class Demand:
     )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        raise TypeError("use Demand.from_table, Demand.from_tntp or Demand.from_gmns to build a demand")
+        raise TypeError(
+            "use Demand.from_table, Demand.from_tntp or Demand.from_gmns to build a demand"
+        )
 
     @classmethod
     def _new(
@@ -547,7 +558,9 @@ class Demand:
         origins = _id_column(table, "origin", "trips")
         destinations = _id_column(table, "destination", "trips")
         _same_rows("trips['destination']", len(destinations), len(origins), "trips")
-        return Demand._new(origins, destinations, _column(table, "flow", np.float64, len(origins), "trips"))
+        return Demand._new(
+            origins, destinations, _column(table, "flow", np.float64, len(origins), "trips")
+        )
 
     @staticmethod
     def from_tntp(path: str) -> Demand:
@@ -571,7 +584,9 @@ class Demand:
         A zone without a node is an error then, unless ``skip_unknown_zones``, in which case
         those trips are left out and summed in ``result.unknown_zone_flow``.
         """
-        origins, destinations, flows = _pytraf.read_gmns_zone_rows(str(path), origin, destination, flow)
+        origins, destinations, flows = _pytraf.read_gmns_zone_rows(
+            str(path), origin, destination, flow
+        )
         return Demand._new(
             np.array(origins, dtype=str),
             np.array(destinations, dtype=str),
@@ -606,18 +621,26 @@ class Demand:
     def __repr__(self) -> str:
         return f"Demand(rows={len(self)}, total={self.total()})"
 
-    def _resolve(self, network: Network) -> Tuple[Any, float]:
+    def _resolve(self, network: Network) -> tuple[Any, float]:
         """The demand on the positions of `network`, and the trips of unknown GMNS zones."""
         if self._zones:
             if network._raw.link_ids is None:
-                raise ValueError("this demand holds GMNS zones; read the network with Network.from_gmns")
+                raise ValueError(
+                    "this demand holds GMNS zones; read the network with Network.from_gmns"
+                )
             o, d, q, skipped = network._raw.expand_zones(
-                self._origins.tolist(), self._destinations.tolist(),
-                self._origin_codes, self._destination_codes, self._flows, self._skip_unknown_zones,
+                self._origins.tolist(),
+                self._destinations.tolist(),
+                self._origin_codes,
+                self._destination_codes,
+                self._flows,
+                self._skip_unknown_zones,
             )
             return _pytraf._Demand(network.num_nodes, o, d, q), skipped
         # One lookup for both, so an error names the unknown origins and destinations together.
-        known = network._nodes.resolve(concat_ids(self._origins, self._destinations), "demand", "node")
+        known = network._nodes.resolve(
+            concat_ids(self._origins, self._destinations), "demand", "node"
+        )
         origins, destinations = known[: len(self._origins)], known[len(self._origins) :]
         raw = _pytraf._Demand(
             network.num_nodes,
@@ -655,9 +678,9 @@ class TrafficClass:
         self,
         demand: Demand,
         pce: float = 1.0,
-        extra_link_cost: Optional[Any] = None,
-        allowed_links: Optional[Any] = None,
-        name: Optional[str] = None,
+        extra_link_cost: Any | None = None,
+        allowed_links: Any | None = None,
+        name: str | None = None,
     ) -> None:
         if not isinstance(demand, Demand):
             raise TypeError(f"demand must be a Demand, not {type(demand).__name__}")
@@ -680,7 +703,7 @@ class TrafficClass:
         return self._pce
 
     @property
-    def name(self) -> Optional[str]:
+    def name(self) -> str | None:
         """The label, or ``None`` for the class's position."""
         return self._name
 
@@ -691,7 +714,7 @@ class TrafficClass:
 # ------------------------------------------------------------------ assign
 
 
-def _classes(classes: Any) -> List[TrafficClass]:
+def _classes(classes: Any) -> list[TrafficClass]:
     items = list(classes) if isinstance(classes, (list, tuple)) else [classes]
     if not items:
         raise ValueError("assign needs at least one class")
@@ -731,18 +754,18 @@ def _warm_link_map(network: Network, earlier: Network) -> NDArray[np.int64]:
 
 def assign(
     network: Network,
-    classes: Union[Demand, TrafficClass, Sequence[Union[Demand, TrafficClass]]],
+    classes: Demand | TrafficClass | Sequence[Demand | TrafficClass],
     *,
     gap: float = 1e-6,
     max_iter: int = 200,
-    order: Union[Order, str] = Order.FIXED,
+    order: Order | str = Order.FIXED,
     seed: int = 0,
     chunk_size: int = 0,
-    threads: Optional[int] = None,
-    link_preload: Optional[Any] = None,
-    turn_preload: Optional[Any] = None,
-    unreachable: Union[Unreachable, str] = Unreachable.ERROR,
-    warm_start: Optional[AssignResult] = None,
+    threads: int | None = None,
+    link_preload: Any | None = None,
+    turn_preload: Any | None = None,
+    unreachable: Unreachable | str = Unreachable.ERROR,
+    warm_start: AssignResult | None = None,
 ) -> AssignResult:
     """Finds the user equilibrium by path-based gradient projection.
 
@@ -803,12 +826,17 @@ def assign(
         if name in names[:k]:
             raise ValueError(f"two classes are named {name!r}; class names must be unique")
 
-    def per_link(given: Optional[_Keyed], default: Any, dtype: Any, what: str) -> Any:
+    def per_link(given: _Keyed | None, default: Any, dtype: Any, what: str) -> Any:
         return _per_position(
-            given, lambda keys: network._links.resolve(keys, what, "link"),
-            network.num_links, default, dtype, what)
+            given,
+            lambda keys: network._links.resolve(keys, what, "link"),
+            network.num_links,
+            default,
+            dtype,
+            what,
+        )
 
-    resolved: Dict[int, Tuple[Any, float]] = {}
+    resolved: dict[int, tuple[Any, float]] = {}
     raw_classes = []
     for item, name in zip(items, names):
         if id(item.demand) not in resolved:
@@ -825,12 +853,17 @@ def assign(
     # Per class, so two classes that share one demand count its unknown zones twice.
     unknown_zone_flow = sum(resolved[id(item.demand)][1] for item in items)
 
-    link_preload_array = per_link(_keyed(link_preload, np.float64, "link_preload"), 0.0,
-                                  np.float64, "link_preload")
+    link_preload_array = per_link(
+        _keyed(link_preload, np.float64, "link_preload"), 0.0, np.float64, "link_preload"
+    )
     turn_preload_array = _per_position(
         _keyed(turn_preload, np.float64, "turn_preload", pairs=True),
         lambda keys: network._turn_positions(keys, "turn_preload"),
-        network.num_turns, 0.0, np.float64, "turn_preload")
+        network.num_turns,
+        0.0,
+        np.float64,
+        "turn_preload",
+    )
 
     link_map = None
     if warm_start is not None:

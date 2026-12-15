@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -51,7 +51,7 @@ def _fixed(array: NDArray[Any]) -> NDArray[Any]:
     return array
 
 
-def _select(names: Sequence[str], which: Union[int, str, None]) -> List[int]:
+def _select(names: Sequence[str], which: int | str | None) -> list[int]:
     """The positions of the classes a ``classes`` argument selects: all of them for ``None``,
     else the one with that name (KeyError) or position (IndexError)."""
     if which is None:
@@ -79,14 +79,14 @@ class ClassFlows(Sequence):
         self._arrays = list(arrays)
 
     @property
-    def names(self) -> List[str]:
+    def names(self) -> list[str]:
         """The class names, in class order."""
         return list(self._names)
 
     def __len__(self) -> int:
         return len(self._arrays)
 
-    def __getitem__(self, key: Union[int, str, slice]) -> Any:
+    def __getitem__(self, key: int | str | slice) -> Any:
         if isinstance(key, str):
             try:
                 return self._arrays[self._names.index(key)]
@@ -112,7 +112,7 @@ class _Elements:
         self._network = network
 
     @cached_property
-    def preload(self) -> Optional[NDArray[np.float64]]:
+    def preload(self) -> NDArray[np.float64] | None:
         """The fixed volume passed to ``assign``, or ``None`` if there was none."""
         preload = getattr(self._raw, f"{self._prefix}_preload")
         return None if preload is None else _fixed(preload)
@@ -140,9 +140,9 @@ class _Elements:
         """Vehicles of all classes (not weighted by PCE), without the preload."""
         return _fixed(np.sum(list(self.by_class), axis=0))
 
-    def _flow_columns(self) -> Dict[str, NDArray[np.float64]]:
+    def _flow_columns(self) -> dict[str, NDArray[np.float64]]:
         """The flow, volume, preload and time columns of the table."""
-        columns: Dict[str, NDArray[np.float64]] = {"flow": self.flow}
+        columns: dict[str, NDArray[np.float64]] = {"flow": self.flow}
         if len(self.by_class) > 1:
             for name, flow in zip(self._class_names, self.by_class):
                 columns[f"flow_{name}"] = flow
@@ -173,7 +173,7 @@ class LinkResults(_Elements):
         """
         net = self._network
         from_node, to_node = net.link_nodes()
-        columns: Dict[str, Any] = {}
+        columns: dict[str, Any] = {}
         if net.gmns_link_ids is not None:
             columns["gmns_link_id"] = net.gmns_link_ids
         columns.update(from_node=from_node, to_node=to_node)
@@ -200,7 +200,7 @@ class TurnResults(_Elements):
         """
         net = self._network
         from_link, to_link = net._raw.turn_links()
-        columns: Dict[str, Any] = {
+        columns: dict[str, Any] = {
             "from_link": net.link_ids[from_link],
             "to_link": net.link_ids[to_link],
             "node": net.node_ids[net._to[from_link]],
@@ -228,7 +228,7 @@ class PathResults:
         self._network = network
 
     @cached_property
-    def _all(self) -> Dict[str, NDArray[Any]]:
+    def _all(self) -> dict[str, NDArray[Any]]:
         return {key: _fixed(value) for key, value in self.arrays().items()}
 
     @property
@@ -270,7 +270,7 @@ class PathResults:
         """The number of paths, over all classes."""
         return len(self._all["flow"])
 
-    def arrays(self, classes: Union[int, str, None] = None) -> Dict[str, NDArray[Any]]:
+    def arrays(self, classes: int | str | None = None) -> dict[str, NDArray[Any]]:
         """The paths of one class, or of all classes, as flat arrays.
 
         Returns ``class_index`` (the position of the path's class), ``origin``,
@@ -295,7 +295,7 @@ class PathResults:
             parts.append(p)
         if len(parts) == 1:
             return parts[0]
-        out: Dict[str, NDArray[Any]] = {
+        out: dict[str, NDArray[Any]] = {
             key: np.concatenate([p[key] for p in parts])
             for key in ("class_index", "origin", "destination", "flow", "time", "links")
         }
@@ -305,7 +305,7 @@ class PathResults:
         ).astype(np.int64)
         return out
 
-    def to_pandas(self, classes: Union[int, str, None] = None) -> Any:
+    def to_pandas(self, classes: int | str | None = None) -> Any:
         """One row per path as a pandas DataFrame.
 
         Columns: ``class`` (when the assignment has several classes), ``origin``,
@@ -316,7 +316,7 @@ class PathResults:
         p = self.arrays(classes)
         ids = net.link_ids[p["links"]].tolist()
         links = [tuple(ids[a:b]) for a, b in zip(p["link_offsets"][:-1], p["link_offsets"][1:])]
-        columns: Dict[str, Any] = {
+        columns: dict[str, Any] = {
             "origin": net.node_ids[p["origin"]],
             "destination": net.node_ids[p["destination"]],
             "flow": p["flow"],
@@ -353,7 +353,7 @@ class UnroutedDemand:
         """Trips left out, over all classes."""
         return float(sum(self.by_class))
 
-    def arrays(self) -> Dict[str, NDArray[Any]]:
+    def arrays(self) -> dict[str, NDArray[Any]]:
         """The left-out pairs as flat arrays: ``class_index`` (position), ``origin``,
         ``destination`` (node positions) and ``flow``."""
         return self._raw.unrouted()
@@ -366,7 +366,7 @@ class UnroutedDemand:
         """
         u = self.arrays()
         net = self._network
-        columns: Dict[str, Any] = {
+        columns: dict[str, Any] = {
             "origin": net.node_ids[u["origin"]],
             "destination": net.node_ids[u["destination"]],
             "flow": u["flow"],
@@ -399,13 +399,13 @@ class Diagnostics:
 
     sweep_gaps: NDArray[np.float64]
     """The relative gap after each sweep."""
-    times: Dict[str, float]
+    times: dict[str, float]
     """Seconds per phase: ``initial_assignment``, ``shortest_paths``, ``flow_updates``,
     ``sweep_rebuild`` and ``gap_checks``."""
     objective: float
     """The Beckmann objective at the solution, or NaN when it is not defined: it needs
     a single class with PCE 1."""
-    warm_start: Optional[WarmStartInfo] = None
+    warm_start: WarmStartInfo | None = None
     """What was reused of the ``warm_start`` result; None without one."""
 
 
@@ -433,7 +433,7 @@ class AssignResult:
         self.iterations: int = raw.iterations
         self.relative_gap: float = raw.relative_gap
         self.network: Network = network
-        self.class_names: List[str] = list(raw.class_names)
+        self.class_names: list[str] = list(raw.class_names)
         self.links = LinkResults(raw, self.class_names, network)
         self.turns = TurnResults(raw, self.class_names, network)
         self.paths = PathResults(raw, self.class_names, network)
